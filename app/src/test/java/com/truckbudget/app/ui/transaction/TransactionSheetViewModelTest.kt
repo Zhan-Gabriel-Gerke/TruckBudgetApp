@@ -647,7 +647,7 @@ class TransactionSheetViewModelTest {
     }
 
     @Test
-    fun aDeleteThatFindsNothing_onAnOpenSlip_showsTheSlipError() = runTest {
+    fun aDeleteThatFindsNothing_closesTheSlipAsMissing_withoutAFailure() = runTest {
         subscribe()
         val id = transactions.insert(expense(4_20))
         vm.openEdit(id)
@@ -656,30 +656,11 @@ class TransactionSheetViewModelTest {
 
         vm.delete()
 
-        val state = awaitState { it.unexpectedError }
-        assertTrue(state.isOpen)
+        val state = awaitState { it.outcome == SlipOutcome.EntryMissing }
         assertFalse(state.isSaving)
+        assertFalse(state.unexpectedError)
         assertTrue(notices.messages.value.isEmpty())
         assertTrue(notices.undos.value.isEmpty())
-    }
-
-    @Test
-    fun aDeleteFailingAfterDismiss_becomesALedgerMessage() = runTest {
-        subscribe()
-        val id = transactions.insert(expense(4_20))
-        vm.openEdit(id)
-        awaitState { it.editingId == id && !it.isLoading }
-        transactions.deleteById(id)
-
-        vm.delete()
-        vm.dismiss()
-        withContext(Dispatchers.Default) {
-            withTimeout(5_000) { while (notices.messages.value.isEmpty()) delay(10) }
-        }
-
-        assertEquals(listOf(LedgerMessage.DeleteFailed), notices.messages.value.map { it.message })
-        assertTrue(notices.undos.value.isEmpty())
-        assertFalse(vm.uiState.value.isOpen)
     }
 
     @Test

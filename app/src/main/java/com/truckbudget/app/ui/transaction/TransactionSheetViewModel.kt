@@ -23,6 +23,7 @@ import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -393,6 +394,11 @@ class TransactionSheetViewModel @Inject constructor(
                 updateIfCurrent(token) { it.copy(isSaving = false, outcome = outcome) }
             } catch (error: InvalidTransactionException) {
                 saveFailed(token, error.reason) { it.copy(isSaving = false, validationError = error.reason) }
+            } catch (cancelled: CancellationException) {
+                // CancellationException is an IllegalStateException; never report it as a
+                // deleted entry. This coroutine's own cancellation goes on up.
+                currentCoroutineContext().ensureActive()
+                saveFailed(token, null) { it.copy(isSaving = false, unexpectedError = true) }
             } catch (_: IllegalStateException) {
                 // The entry was deleted while the slip was open.
                 saveFailed(token, null, entryGone = true) { it.copy(isSaving = false, unexpectedError = true) }
@@ -412,20 +418,30 @@ class TransactionSheetViewModel @Inject constructor(
         form.update { it.copy(isSaving = true) }
         val token = session
         viewModelScope.launch {
-            val stored = try {
-                transactionRepository.getById(id)?.takeIf { transactionRepository.deleteById(id) }
+            // A row that is already gone counts as deleted: nothing is left to strike out, so
+            // there is no undo offer and no failure message.
+            val result: Result<Transaction?> = try {
+                val existing = transactionRepository.getById(id)
+                if (existing == null || !transactionRepository.deleteById(id)) {
+                    Result.success(null)
+                } else {
+                    Result.success(existing)
+                }
             } catch (_: RuntimeException) {
                 // Only this coroutine's own cancellation goes on up. Anything else, including a
                 // CancellationException from a database that was shut down, is a failed delete:
                 // nothing was deleted, or the delete cannot be confirmed.
                 currentCoroutineContext().ensureActive()
-                null
+                Result.failure(IllegalStateException("delete failed"))
             }
-            if (stored != null) {
-                notices.offerUndo(stored)
-                updateIfCurrent(token) { it.copy(isSaving = false, outcome = SlipOutcome.Deleted(stored)) }
-            } else {
-                deleteFailed(token)
+            val stored = result.getOrNull()
+            when {
+                result.isFailure -> deleteFailed(token)
+                stored != null -> {
+                    notices.offerUndo(stored)
+                    updateIfCurrent(token) { it.copy(isSaving = false, outcome = SlipOutcome.Deleted(stored)) }
+                }
+                else -> updateIfCurrent(token) { it.copy(isSaving = false, outcome = SlipOutcome.EntryMissing) }
             }
         }
     }

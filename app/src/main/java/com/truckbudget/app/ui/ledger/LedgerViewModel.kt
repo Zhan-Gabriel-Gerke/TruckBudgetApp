@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** One column of the ledger head. */
@@ -136,8 +138,10 @@ class LedgerViewModel @Inject constructor(
                 notices.post(LedgerMessage.RestoreFailed(error.reason))
             } catch (_: IllegalArgumentException) {
                 notices.post(LedgerMessage.RestoreFailed(null))
-            } catch (_: IllegalStateException) {
-                // The row is already there; the offer has been taken, so this was not this tap.
+            } catch (_: RuntimeException) {
+                // The row is already there, or the database refused the write. A cancellation is
+                // also a RuntimeException: this coroutine's own one goes on up.
+                currentCoroutineContext().ensureActive()
                 notices.post(LedgerMessage.RestoreFailed(null))
             }
         }

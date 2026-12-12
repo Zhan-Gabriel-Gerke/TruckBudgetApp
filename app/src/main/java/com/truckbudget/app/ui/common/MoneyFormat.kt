@@ -56,8 +56,9 @@ object MoneyFormat {
      * picks for the number as written: "12.50 euros", "1.00 euros", French "1,00 euro", Polish
      * "2 jeny" / "5 jenów". ICU's [MeasureFormat] does all of it from a [BigDecimal], visible
      * fraction digits included, so no floating point is involved. When ICU's fraction digits for
-     * the currency differ from the app's [CurrencyScale], the written number and code are read
-     * instead, so TalkBack never reads different decimals from the screen. The sign is left to
+     * the currency differ from the app's [CurrencyScale] (for example RSD, IQD), the number is
+     * formatted at the app's scale and paired with ICU's plural currency name, so TalkBack never
+     * reads different decimals from the screen. The sign is left to
      * [spokenSigned]. Falls back to the written number and the code if ICU cannot name the
      * currency.
      */
@@ -68,15 +69,22 @@ object MoneyFormat {
             // ICU always reapplies its own fraction digits to a currency amount. Where they differ
             // from the app's table (for example IQD), use the fallback below so TalkBack reads the
             // same decimals the screen shows.
-            check(currency.defaultFractionDigits == scale)
-            val amount = BigDecimal.valueOf(minor, scale).abs()
-            MeasureFormat.getInstance(ULocale.forLocale(locale), MeasureFormat.FormatWidth.WIDE)
-                .format(CurrencyAmount(amount, currency))
+            val uLocale = ULocale.forLocale(locale)
+            if (currency.defaultFractionDigits == scale) {
+                val amount = BigDecimal.valueOf(minor, scale).abs()
+                MeasureFormat.getInstance(uLocale, MeasureFormat.FormatWidth.WIDE)
+                    .format(CurrencyAmount(amount, currency))
+            } else {
+                // The number as the screen shows it, with the currency's plural name ("Serbian
+                // dinars"). A number with visible fraction digits takes "other" in most locales.
+                val name = currency.getName(uLocale, Currency.PLURAL_LONG_NAME, "other", null)
+                "${unsigned(minor, currencyCode, locale)} $name"
+            }
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: "${unsigned(minor, currencyCode, locale)} $currencyCode"
 
     /** "minus 12.50 euros" or "12.50 euros", read from the sign of [minor]. */
     fun spokenSigned(resources: Resources, minor: Long, currencyCode: String): String {
-        val amount = spokenAmount(minor, currencyCode)
+        val amount = spokenAmount(minor, currencyCode, resources.configuration.locales[0])
         return if (minor < 0) resources.getString(R.string.a11y_amount_negative, amount) else amount
     }
 }

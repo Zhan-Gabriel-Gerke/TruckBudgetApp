@@ -217,7 +217,7 @@ class AccountsViewModelTest {
         val id = accounts.insert(account("Old card", "EUR"))
         archiveFromTheForm(id)
         val first = awaitState { it.pendingUndo != null }.pendingUndo!!
-        vm.undoArchive(id)
+        vm.undoArchive(first.key)
         awaitState { it.pendingUndo == null && it.active.isNotEmpty() }
 
         archiveFromTheForm(id)
@@ -248,9 +248,10 @@ class AccountsViewModelTest {
         screen.cancel()
         advanceTimeBy(10_000)
         subscribe()
-        assertOffer(id, "Old card", awaitState { !it.isLoading }.pendingUndo)
+        val offer = awaitState { !it.isLoading }.pendingUndo
+        assertOffer(id, "Old card", offer)
 
-        vm.undoArchive(id)
+        vm.undoArchive(offer!!.key)
 
         val state = awaitState { it.active.isNotEmpty() && it.archived.isEmpty() && it.message != null }
         assertNull(state.pendingUndo)
@@ -268,9 +269,10 @@ class AccountsViewModelTest {
 
         val first = awaitState { it.pendingUndo != null && it.queuedUndos == 1 }
         assertOffer(a, "Card A", first.pendingUndo)
-        vm.undoArchive(a)
-        assertOffer(b, "Card B", awaitState { it.pendingUndo?.accountId == b }.pendingUndo)
-        vm.undoArchive(b)
+        vm.undoArchive(first.pendingUndo!!.key)
+        val second = awaitState { it.pendingUndo?.accountId == b }.pendingUndo
+        assertOffer(b, "Card B", second)
+        vm.undoArchive(second!!.key)
 
         val state = awaitState { it.active.size == 2 && it.archived.isEmpty() && it.pendingUndo == null }
         assertEquals(0, state.queuedUndos)
@@ -285,14 +287,14 @@ class AccountsViewModelTest {
         val b = accounts.insert(account("Card B", "EUR", createdAt = 2))
         archiveFromTheForm(a)
         archiveFromTheForm(b)
-        awaitState { it.queuedUndos == 1 }
+        val staleKey = awaitState { it.queuedUndos == 1 }.pendingUndo!!.key
 
         vm.restore(a)
 
         val state = awaitState { it.pendingUndo?.accountId == b }
         assertEquals(0, state.queuedUndos)
         // The stale offer for A is gone, so taking it does nothing.
-        vm.undoArchive(a)
+        vm.undoArchive(staleKey)
         assertOffer(b, "Card B", awaitState { it.active.any { r -> r.id == a } }.pendingUndo)
     }
 
@@ -301,10 +303,10 @@ class AccountsViewModelTest {
         subscribe()
         val id = accounts.insert(account("Old card", "EUR"))
         archiveFromTheForm(id)
-        awaitState { it.pendingUndo != null }
+        val key = awaitState { it.pendingUndo != null }.pendingUndo!!.key
 
-        vm.dismissArchiveUndo(id)
-        vm.undoArchive(id)
+        vm.dismissArchiveUndo(key)
+        vm.undoArchive(key)
 
         assertNull(awaitState { it.pendingUndo == null }.pendingUndo)
         assertTrue(accounts.getById(id)!!.isArchived)

@@ -273,14 +273,18 @@ class AccountsViewModel @Inject constructor(
         }
     }
 
-    /** Takes the undo offer for [accountId]: the archived account comes back. */
-    fun undoArchive(accountId: Long) {
-        if (local.value.undoQueue.none { it.accountId == accountId }) return
-        restore(accountId)
+    /** Takes the undo offer [key]: its archived account comes back. */
+    fun undoArchive(key: Long) {
+        val offer = local.value.undoQueue.firstOrNull { it.key == key } ?: return
+        restore(offer.accountId)
     }
 
-    /** The undo offer for [accountId] timed out or was swiped away; it stays archived. */
-    fun dismissArchiveUndo(accountId: Long) = local.update { state ->
+    /** The undo offer [key] timed out or was swiped away; its account stays archived. */
+    fun dismissArchiveUndo(key: Long) = local.update { state ->
+        state.copy(undoQueue = state.undoQueue.filterNot { it.key == key })
+    }
+
+    private fun dropUndosFor(accountId: Long) = local.update { state ->
         state.copy(undoQueue = state.undoQueue.filterNot { it.accountId == accountId })
     }
 
@@ -289,7 +293,7 @@ class AccountsViewModel @Inject constructor(
      * too, whether the restore came from that offer or from the archived list.
      */
     fun restore(accountId: Long) {
-        dismissArchiveUndo(accountId)
+        dropUndosFor(accountId)
         viewModelScope.launch {
             val account = accountRepository.getById(accountId) ?: return@launch
             val message: AccountsMessage = try {

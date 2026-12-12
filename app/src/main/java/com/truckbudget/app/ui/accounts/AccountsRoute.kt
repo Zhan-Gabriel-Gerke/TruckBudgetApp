@@ -53,9 +53,9 @@ fun AccountsRoute(
             duration = SnackbarDuration.Long,
         )
         if (result == SnackbarResult.ActionPerformed) {
-            viewModel.undoArchive(pending.accountId)
+            viewModel.undoArchive(pending.key)
         } else {
-            viewModel.dismissArchiveUndo(pending.accountId)
+            viewModel.dismissArchiveUndo(pending.key)
         }
     }
 
