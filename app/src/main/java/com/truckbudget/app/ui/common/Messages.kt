@@ -31,6 +31,16 @@ val ValidationReason.messageRes: Int
         ValidationReason.MISSING_TARGET_AMOUNT -> R.string.validation_missing_target_amount
     }
 
+/** Why an undone deletion could not be written back, for the ledger's snackbar. */
+val ValidationReason?.restoreFailedRes: Int
+    get() = when (this) {
+        ValidationReason.ACCOUNT_ARCHIVED,
+        ValidationReason.TARGET_ACCOUNT_ARCHIVED,
+        -> R.string.entry_restore_failed_account_archived
+        ValidationReason.CATEGORY_ARCHIVED -> R.string.entry_restore_failed_category_archived
+        else -> R.string.entry_restore_failed
+    }
+
 /** The inline message for an amount that did not parse in [currencyCode]. */
 @Composable
 fun moneyParseMessage(error: MoneyParseError, currencyCode: String?): String = when (error) {

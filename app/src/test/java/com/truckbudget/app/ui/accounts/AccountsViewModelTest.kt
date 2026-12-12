@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -194,11 +195,55 @@ class AccountsViewModelTest {
         awaitState { it.archiveCandidate != null }
         vm.confirmArchive()
 
-        val state = awaitState { it.archived.isNotEmpty() && it.active.isEmpty() && it.message != null }
+        val state = awaitState { it.archived.isNotEmpty() && it.active.isEmpty() && it.pendingUndo != null }
         assertTrue(state.active.isEmpty())
         assertEquals(id, state.archived.single().id)
         assertNull(state.editor)
-        assertEquals(AccountsMessage.Archived(id, "Old card"), state.message)
+        assertEquals(ArchiveUndo(id, "Old card"), state.pendingUndo)
+        assertNull(state.message)
+    }
+
+    @Test
+    fun theArchiveUndo_survivesLeavingTheScreen_andBringsTheAccountBack() = runTest {
+        val screen = backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        val id = accounts.insert(account("Old card", "EUR"))
+        vm.startEdit(id)
+        awaitState { it.editor?.id == id }
+        vm.requestArchive()
+        awaitState { it.archiveCandidate != null }
+        vm.confirmArchive()
+        awaitState { it.pendingUndo != null }
+
+        // Another tab: the accounts screen stops collecting, longer than the sharing timeout.
+        screen.cancel()
+        advanceTimeBy(10_000)
+        subscribe()
+        assertEquals(ArchiveUndo(id, "Old card"), awaitState { !it.isLoading }.pendingUndo)
+
+        vm.undoArchive()
+
+        val state = awaitState { it.active.isNotEmpty() && it.archived.isEmpty() && it.message != null }
+        assertNull(state.pendingUndo)
+        assertEquals(AccountsMessage.Restored("Old card"), state.message)
+        assertFalse(accounts.getById(id)!!.isArchived)
+    }
+
+    @Test
+    fun lettingTheArchiveUndoGo_keepsTheAccountArchived() = runTest {
+        subscribe()
+        val id = accounts.insert(account("Old card", "EUR"))
+        vm.startEdit(id)
+        awaitState { it.editor?.id == id }
+        vm.requestArchive()
+        awaitState { it.archiveCandidate != null }
+        vm.confirmArchive()
+        awaitState { it.pendingUndo != null }
+
+        vm.dismissArchiveUndo()
+        vm.undoArchive()
+
+        assertNull(awaitState { it.pendingUndo == null }.pendingUndo)
+        assertTrue(accounts.getById(id)!!.isArchived)
     }
 
     @Test

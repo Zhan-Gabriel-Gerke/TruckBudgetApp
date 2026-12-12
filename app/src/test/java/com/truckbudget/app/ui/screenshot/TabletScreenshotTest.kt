@@ -36,6 +36,7 @@ import com.truckbudget.app.ui.common.SlipGrip
 import com.truckbudget.app.ui.common.SlipShape
 import com.truckbudget.app.ui.ledger.LedgerScreen
 import com.truckbudget.app.ui.navigation.TopLevelDestination
+import com.truckbudget.app.ui.navigation.railPageInsets
 import com.truckbudget.app.ui.theme.BudgetTrackerTheme
 import com.truckbudget.app.ui.theme.Ledger
 import com.truckbudget.app.ui.transaction.SlipActions
@@ -143,7 +144,7 @@ private fun TabletFrame(
                         )
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxSize()) { content() }
+                Box(Modifier.weight(1f).railPageInsets().fillMaxSize()) { content() }
             }
             overlay?.invoke()
         }

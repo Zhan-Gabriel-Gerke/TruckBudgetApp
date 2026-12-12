@@ -41,19 +41,27 @@ fun AccountsRoute(
         }
     }
 
+    // The undo offer is held by the view model. Leaving the tab cancels this snackbar without
+    // answering it, so the offer is shown again on return; only a timeout or swipe lets it go.
+    LaunchedEffect(state.pendingUndo) {
+        val pending = state.pendingUndo ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = resources.getString(R.string.account_archived, pending.name),
+            actionLabel = resources.getString(R.string.action_undo),
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.undoArchive()
+        } else {
+            viewModel.dismissArchiveUndo()
+        }
+    }
+
     LaunchedEffect(state.message) {
         val message = state.message ?: return@LaunchedEffect
         viewModel.consumeMessage()
         scope.launch {
             when (message) {
-                is AccountsMessage.Archived -> {
-                    val result = snackbarHostState.showSnackbar(
-                        message = resources.getString(R.string.account_archived, message.name),
-                        actionLabel = resources.getString(R.string.action_undo),
-                        duration = SnackbarDuration.Long,
-                    )
-                    if (result == SnackbarResult.ActionPerformed) viewModel.restore(message.accountId)
-                }
                 is AccountsMessage.Restored ->
                     snackbarHostState.showSnackbar(resources.getString(R.string.account_restored, message.name))
                 AccountsMessage.SaveFailed ->

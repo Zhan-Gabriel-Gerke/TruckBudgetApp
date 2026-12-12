@@ -2,9 +2,12 @@ package com.truckbudget.app.ui.navigation
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
@@ -57,6 +60,16 @@ internal enum class TopLevelDestination(
     BUDGETS(R.string.destination_budgets, Icons.Outlined.PieChart, BudgetsRoute, BudgetsRoute::class),
     SETTINGS(R.string.destination_settings, Icons.Outlined.Settings, SettingsRoute, SettingsRoute::class),
 }
+
+/**
+ * Beside the rail there is no bottom bar, so nothing else keeps a page's FAB and snackbars clear
+ * of the gesture or 3-button bar, a taskbar, or a cut-out on the far side. Pages still take the
+ * top (status bar) inset in their own top app bars, and the rail takes the start side.
+ */
+@Composable
+internal fun Modifier.railPageInsets(): Modifier = windowInsetsPadding(
+    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End),
+)
 
 /** Width from which the navigation bar becomes a navigation rail (Material's medium class). */
 private val RailFromWidth = 600.dp
@@ -113,7 +126,9 @@ fun AppNavHost(
             NavHost(
                 navController = navController,
                 startDestination = LedgerRoute,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(if (useRail) Modifier.railPageInsets() else Modifier),
             ) {
                 composable<LedgerRoute> {
                     LedgerDestination(

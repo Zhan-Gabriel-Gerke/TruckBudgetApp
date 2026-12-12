@@ -25,6 +25,10 @@
     <string name="day_head_relative">%1$s · %2$s</string>
     <string name="entry_transfer_title">Transfer → %1$s</string>
     <string name="entry_deleted">Entry struck out</string>
+    <string name="entry_missing">This entry no longer exists</string>
+    <string name="entry_restore_failed">Could not restore the entry</string>
+    <string name="entry_restore_failed_account_archived">Could not restore: account archived</string>
+    <string name="entry_restore_failed_category_archived">Could not restore: category archived</string>
 
     <!-- Spoken money and rows (TalkBack) -->
     <string name="a11y_amount_negative">minus %1$s %2$s</string>

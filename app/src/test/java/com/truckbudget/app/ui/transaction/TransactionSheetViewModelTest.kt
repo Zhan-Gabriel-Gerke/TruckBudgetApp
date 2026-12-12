@@ -15,7 +15,11 @@ import com.truckbudget.app.domain.service.MoneyParseError
 import com.truckbudget.app.domain.service.ValidationReason
 import com.truckbudget.app.ui.MainDispatcherRule
 import com.truckbudget.app.ui.common.messageRes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -499,12 +503,85 @@ class TransactionSheetViewModelTest {
     }
 
     @Test
-    fun openingAMissingEntry_showsTheUnexpectedError() = runTest {
+    fun openingAMissingEntry_closesTheSlip_andSaysSo() = runTest {
         subscribe()
         vm.openEdit(9_999)
 
-        assertTrue(awaitState { it.unexpectedError }.isOpen)
+        val state = awaitState { it.outcome != null }
+        assertEquals(SlipOutcome.EntryMissing, state.outcome)
+        assertFalse(state.isOpen)
+        vm.consumeOutcome()
+        assertNull(awaitState { it.outcome == null }.outcome)
     }
+
+    // region sessions
+
+    @Test
+    fun dismissingWhileAnEntryLoads_keepsTheSlipClosed() = runTest {
+        subscribe()
+        val id = transactions.insert(expense(4_20))
+
+        vm.openEdit(id)
+        vm.dismiss()
+        settle()
+
+        val state = vm.uiState.value
+        assertFalse(state.isOpen)
+        assertEquals("", state.amountInput)
+    }
+
+    @Test
+    fun openingANewSlipWhileAnEntryLoads_keepsTheNewSlip() = runTest {
+        subscribe()
+        val id = transactions.insert(expense(4_20))
+
+        vm.openEdit(id)
+        vm.openNew()
+        awaitState { it.isOpen && !it.isLoading && it.accountId != null }
+        settle()
+
+        val state = vm.uiState.value
+        assertTrue(state.isOpen)
+        assertFalse(state.isEditing)
+        assertEquals("", state.amountInput)
+    }
+
+    @Test
+    fun aSaveFinishingAfterDismissAndANewSlip_doesNotMarkTheNewSlipSaved() = runTest {
+        subscribe()
+        openNew()
+        vm.onAmountChange("12.50")
+        vm.onCategoryChange(GROCERIES)
+
+        vm.save()
+        vm.dismiss()
+        openNew()
+        // The first slip's write still lands.
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000) { while (storedFeed().isEmpty()) delay(10) }
+        }
+        settle()
+
+        val state = vm.uiState.value
+        assertTrue(state.isOpen)
+        assertNull(state.outcome)
+        assertFalse(state.isSaving)
+        assertEquals("", state.amountInput)
+        assertEquals(1, storedFeed().size)
+    }
+
+    /** Gives a dropped load or save time to land, in real time, before the state is checked. */
+    private suspend fun settle() = withContext(Dispatchers.Default) { delay(300) }
+
+    private fun expense(amount: Long) = Transaction(
+        type = TransactionType.EXPENSE,
+        amountMinor = amount,
+        accountId = eur,
+        categoryId = GROCERIES,
+        dateEpochDay = day(2026, 12, 1),
+    )
+
+    // endregion
 
     @Test
     fun anEdit_clearsTheLastValidationError() = runTest {

@@ -5,19 +5,23 @@ import androidx.lifecycle.viewModelScope
 import com.truckbudget.app.data.db.entity.AccountWithBalance
 import com.truckbudget.app.data.db.entity.TransactionWithDetails
 import com.truckbudget.app.data.repo.AccountRepository
+import com.truckbudget.app.data.repo.InvalidTransactionException
 import com.truckbudget.app.data.repo.TransactionRepository
 import com.truckbudget.app.domain.model.Account
 import com.truckbudget.app.domain.model.AccountType
 import com.truckbudget.app.domain.model.Transaction
 import com.truckbudget.app.domain.model.TransactionType
+import com.truckbudget.app.domain.service.ValidationReason
+import com.truckbudget.app.time.LocalDays
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** One column of the ledger head. */
@@ -66,12 +70,24 @@ data class DaySection(
     val entries: List<EntryRow>,
 )
 
+/** One-off notices from the ledger, shown in a snackbar. */
+sealed interface LedgerMessage {
+    /** An undo was refused by the repository; [reason] is its verdict, if it gave one. */
+    data class RestoreFailed(val reason: ValidationReason?) : LedgerMessage
+}
+
 data class LedgerUiState(
     val isLoading: Boolean = true,
     val accounts: List<HeadAccount> = emptyList(),
     val days: List<DaySection> = emptyList(),
     /** The year of "today", so day heads can leave the year out when it is the current one. */
     val currentYear: Int = 0,
+    /**
+     * A struck-out entry that can still be written back. It lives here, not in the screen, so the
+     * offer survives a trip to another tab; the screen shows it until it is taken or let go.
+     */
+    val pendingUndo: Transaction? = null,
+    val message: LedgerMessage? = null,
 ) {
     val hasAccounts: Boolean get() = accounts.isNotEmpty()
     val hasEntries: Boolean get() = days.isNotEmpty()
@@ -82,34 +98,61 @@ data class LedgerUiState(
 class LedgerViewModel @Inject constructor(
     accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
-    private val clock: Clock,
+    localDays: LocalDays,
 ) : ViewModel() {
+
+    private val local = MutableStateFlow(LedgerLocal())
 
     val uiState: StateFlow<LedgerUiState> = combine(
         accountRepository.observeActiveWithBalance(),
         accountRepository.observeAll(),
         transactionRepository.observeFeed(),
-    ) { active, all, feed -> buildState(active, all, feed, LocalDate.now(clock)) }
+        localDays.today(),
+        local,
+    ) { active, all, feed, today, local ->
+        buildState(active, all, feed, today).copy(
+            pendingUndo = local.pendingUndo,
+            message = local.message,
+        )
+    }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = LedgerUiState(),
         )
 
+    /** [transaction] was struck out from the slip; offer to write it back. */
+    fun onEntryDeleted(transaction: Transaction) =
+        local.update { it.copy(pendingUndo = transaction) }
+
+    /** The undo offer timed out or was swiped away; the entry stays deleted. */
+    fun dismissUndo() = local.update { it.copy(pendingUndo = null) }
+
     /**
-     * Writes a deleted entry back. It keeps its original `created_at_utc`, so it returns to its
-     * place in the day. If an account it uses has been archived since, the repository refuses
-     * and the entry stays deleted.
+     * Writes the pending deleted entry back. It keeps its original `created_at_utc`, so it
+     * returns to its place in the day. If an account or category it uses has been archived
+     * since, the repository refuses, the entry stays deleted and a message says why.
      */
-    fun undoDelete(transaction: Transaction) {
+    fun undoDelete() {
+        val transaction = local.value.pendingUndo ?: return
+        local.update { it.copy(pendingUndo = null) }
         viewModelScope.launch {
             try {
                 transactionRepository.insert(transaction.copy(id = 0))
+            } catch (error: InvalidTransactionException) {
+                local.update { it.copy(message = LedgerMessage.RestoreFailed(error.reason)) }
             } catch (_: IllegalArgumentException) {
-                // InvalidTransactionException is an IllegalArgumentException.
+                local.update { it.copy(message = LedgerMessage.RestoreFailed(null)) }
             }
         }
     }
+
+    fun consumeMessage() = local.update { it.copy(message = null) }
+
+    private data class LedgerLocal(
+        val pendingUndo: Transaction? = null,
+        val message: LedgerMessage? = null,
+    )
 
     companion object {
         internal fun buildState(

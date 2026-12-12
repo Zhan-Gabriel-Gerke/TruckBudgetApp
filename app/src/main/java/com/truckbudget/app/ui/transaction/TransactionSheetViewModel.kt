@@ -20,6 +20,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -62,6 +63,9 @@ sealed interface SlipOutcome {
 
     /** [transaction] is the deleted row, kept so the ledger can offer to undo. */
     data class Deleted(val transaction: Transaction) : SlipOutcome
+
+    /** The entry asked for no longer exists; the slip stays closed. */
+    data object EntryMissing : SlipOutcome
 }
 
 data class TransactionSheetUiState(
@@ -144,6 +148,25 @@ class TransactionSheetViewModel @Inject constructor(
 
     private val form = MutableStateFlow(SlipForm())
 
+    /**
+     * Counts slips. Each open and each dismiss starts a new session; async work remembers the
+     * session it started in and drops its result if that session has ended, so a late load or
+     * save never reopens, closes or marks a later slip.
+     */
+    private var session = 0L
+    private var openJob: Job? = null
+
+    private fun newSession(): Long {
+        openJob?.cancel()
+        openJob = null
+        return ++session
+    }
+
+    /** Applies [change] only while [token] is still the current session. */
+    private inline fun updateIfCurrent(token: Long, crossinline change: (SlipForm) -> SlipForm) {
+        if (token == session) form.update { change(it) }
+    }
+
     val uiState: StateFlow<TransactionSheetUiState> = combine(
         form,
         accountRepository.observeAll(),
@@ -157,28 +180,34 @@ class TransactionSheetViewModel @Inject constructor(
 
     /** Opens a blank slip dated today, on the first active account. */
     fun openNew() {
-        viewModelScope.launch {
+        val token = newSession()
+        openJob = viewModelScope.launch {
             val firstActive = accountRepository.observeAll().first().firstOrNull { !it.isArchived }
-            form.value = SlipForm(
-                isOpen = true,
-                accountId = firstActive?.id,
-                dateEpochDay = LocalDate.now(clock).toEpochDay(),
-            )
+            updateIfCurrent(token) {
+                SlipForm(
+                    isOpen = true,
+                    accountId = firstActive?.id,
+                    dateEpochDay = LocalDate.now(clock).toEpochDay(),
+                )
+            }
         }
     }
 
     /** Opens the slip on the stored entry [transactionId]. */
     fun openEdit(transactionId: Long) {
+        val token = newSession()
         form.value = SlipForm(isOpen = true, isLoading = true, editingId = transactionId)
-        viewModelScope.launch {
+        openJob = viewModelScope.launch {
             val stored = transactionRepository.getById(transactionId)
             if (stored == null) {
-                form.update { it.copy(isLoading = false, unexpectedError = true) }
+                // Struck out elsewhere since the ledger drew it: close and say so.
+                updateIfCurrent(token) { SlipForm(outcome = SlipOutcome.EntryMissing) }
                 return@launch
             }
             val source = accountRepository.getById(stored.accountId)
             val target = stored.targetAccountId?.let { accountRepository.getById(it) }
-            form.value = SlipForm(
+            updateIfCurrent(token) {
+                SlipForm(
                 isOpen = true,
                 editingId = stored.id,
                 keptAccountIds = setOfNotNull(stored.accountId, stored.targetAccountId),
@@ -201,12 +230,15 @@ class TransactionSheetViewModel @Inject constructor(
                 },
                 dateEpochDay = stored.dateEpochDay,
                 note = stored.note.orEmpty(),
-            )
+                )
+            }
         }
     }
 
+    /** Closes the slip; whatever it was still loading or saving no longer writes into the form. */
     fun dismiss() {
-        form.update { it.copy(isOpen = false) }
+        newSession()
+        form.update { it.copy(isOpen = false, isLoading = false, isSaving = false) }
     }
 
     /** The ledger has acted on [TransactionSheetUiState.outcome]; the slip closes. */
@@ -311,6 +343,8 @@ class TransactionSheetViewModel @Inject constructor(
         )
 
         form.update { it.copy(isSaving = true, validationError = null, unexpectedError = false) }
+        val token = session
+        // Not cancelled on dismiss: a write that has started finishes; only its result is dropped.
         viewModelScope.launch {
             val editingId = current.editingId
             try {
@@ -321,14 +355,14 @@ class TransactionSheetViewModel @Inject constructor(
                     editingId
                 }
                 val outcome = SlipOutcome.Saved(id, isNew = editingId == null)
-                form.update { it.copy(isSaving = false, outcome = outcome) }
+                updateIfCurrent(token) { it.copy(isSaving = false, outcome = outcome) }
             } catch (error: InvalidTransactionException) {
-                form.update { it.copy(isSaving = false, validationError = error.reason) }
+                updateIfCurrent(token) { it.copy(isSaving = false, validationError = error.reason) }
             } catch (_: IllegalStateException) {
                 // The entry was deleted while the slip was open.
-                form.update { it.copy(isSaving = false, unexpectedError = true) }
+                updateIfCurrent(token) { it.copy(isSaving = false, unexpectedError = true) }
             } catch (_: IllegalArgumentException) {
-                form.update { it.copy(isSaving = false, unexpectedError = true) }
+                updateIfCurrent(token) { it.copy(isSaving = false, unexpectedError = true) }
             }
         }
     }
@@ -338,12 +372,13 @@ class TransactionSheetViewModel @Inject constructor(
         val id = form.value.editingId ?: return
         if (form.value.isSaving) return
         form.update { it.copy(isSaving = true) }
+        val token = session
         viewModelScope.launch {
             val stored = transactionRepository.getById(id)
             if (stored != null && transactionRepository.deleteById(id)) {
-                form.update { it.copy(isSaving = false, outcome = SlipOutcome.Deleted(stored)) }
+                updateIfCurrent(token) { it.copy(isSaving = false, outcome = SlipOutcome.Deleted(stored)) }
             } else {
-                form.update { it.copy(isSaving = false, unexpectedError = true) }
+                updateIfCurrent(token) { it.copy(isSaving = false, unexpectedError = true) }
             }
         }
     }

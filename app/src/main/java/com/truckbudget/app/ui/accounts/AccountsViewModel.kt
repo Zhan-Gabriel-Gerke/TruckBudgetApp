@@ -60,10 +60,11 @@ data class AccountEditorState(
     val isNew: Boolean get() = id == null
 }
 
+/** An account just archived, which the person can still bring back with one tap. */
+data class ArchiveUndo(val accountId: Long, val name: String)
+
 /** One-off notices shown in a snackbar. */
 sealed interface AccountsMessage {
-    data class Archived(val accountId: Long, val name: String) : AccountsMessage
-
     data class Restored(val name: String) : AccountsMessage
 
     data object SaveFailed : AccountsMessage
@@ -78,6 +79,11 @@ data class AccountsUiState(
     /** The account waiting for the archive confirmation. */
     val archiveCandidate: ActiveAccountRow? = null,
     val message: AccountsMessage? = null,
+    /**
+     * The undo offer for the last archive. Held here rather than in the screen so that it
+     * survives a trip to another tab; the screen shows it until it is taken or let go.
+     */
+    val pendingUndo: ArchiveUndo? = null,
 )
 
 private data class AccountsLocal(
@@ -85,6 +91,7 @@ private data class AccountsLocal(
     val editor: AccountEditorState? = null,
     val archiveCandidateId: Long? = null,
     val message: AccountsMessage? = null,
+    val pendingUndo: ArchiveUndo? = null,
 )
 
 /**
@@ -122,6 +129,7 @@ class AccountsViewModel @Inject constructor(
             editor = local.editor,
             archiveCandidate = activeRows.firstOrNull { it.id == local.archiveCandidateId },
             message = local.message,
+            pendingUndo = local.pendingUndo,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -239,15 +247,32 @@ class AccountsViewModel @Inject constructor(
     fun confirmArchive() {
         val candidate = uiState.value.archiveCandidate ?: return
         viewModelScope.launch {
-            val message: AccountsMessage = try {
+            try {
                 accountRepository.archive(candidate.id)
-                AccountsMessage.Archived(candidate.id, candidate.name)
+                local.update {
+                    it.copy(
+                        archiveCandidateId = null,
+                        editor = null,
+                        pendingUndo = ArchiveUndo(candidate.id, candidate.name),
+                    )
+                }
             } catch (_: IllegalStateException) {
-                AccountsMessage.SaveFailed
+                local.update {
+                    it.copy(archiveCandidateId = null, editor = null, message = AccountsMessage.SaveFailed)
+                }
             }
-            local.update { it.copy(archiveCandidateId = null, editor = null, message = message) }
         }
     }
+
+    /** Takes the undo offer: the archived account comes back. */
+    fun undoArchive() {
+        val pending = local.value.pendingUndo ?: return
+        local.update { it.copy(pendingUndo = null) }
+        restore(pending.accountId)
+    }
+
+    /** The undo offer timed out or was swiped away; the account stays archived. */
+    fun dismissArchiveUndo() = local.update { it.copy(pendingUndo = null) }
 
     /** Brings an archived account back to the ledger. */
     fun restore(accountId: Long) {

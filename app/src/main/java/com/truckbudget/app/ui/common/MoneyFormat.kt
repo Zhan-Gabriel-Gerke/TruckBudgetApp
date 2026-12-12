@@ -1,18 +1,19 @@
 package com.truckbudget.app.ui.common
 
 import android.content.res.Resources
+import android.icu.text.PluralRules
 import android.icu.util.Currency
 import android.icu.util.ULocale
 import com.truckbudget.app.R
 import com.truckbudget.app.domain.service.CurrencyScale
 import com.truckbudget.app.domain.service.MoneyParser
 import java.math.BigDecimal
-import java.math.BigInteger
+import java.text.NumberFormat
 import java.util.Locale
 
 /**
- * Display helpers for money. Every value starts as `Long` minor units and is formatted by
- * [MoneyParser.format]; nothing here holds a fraction in floating point.
+ * Display helpers for money. Every value starts as `Long` minor units and is formatted with the
+ * same number format as [MoneyParser.format]; nothing here holds or sums money in floating point.
  */
 object MoneyFormat {
 
@@ -22,10 +23,18 @@ object MoneyFormat {
     /** The arrow set before a transfer's amount. */
     const val ARROW = "→"
 
-    /** [minor] formatted for [currencyCode] with no sign: `1,234.50`. */
+    /**
+     * The size of [minor] formatted for [currencyCode], with no sign: `1,234.50`. The absolute
+     * value is taken before formatting (as a [BigDecimal], so [Long.MIN_VALUE] is safe), so no
+     * locale's minus sign or bidi mark ever reaches the string.
+     */
     fun unsigned(minor: Long, currencyCode: String, locale: Locale = Locale.getDefault()): String {
-        val formatted = MoneyParser.format(minor, currencyCode, locale)
-        return if (minor < 0) formatted.trimStart('-', '−', '‎') else formatted
+        val scale = CurrencyScale.scaleOf(currencyCode)
+        val numberFormat = NumberFormat.getNumberInstance(locale).apply {
+            minimumFractionDigits = scale
+            maximumFractionDigits = scale
+        }
+        return numberFormat.format(BigDecimal.valueOf(minor, scale).abs())
     }
 
     /** [minor] with a typographic minus when negative and no sign otherwise: `−1,234.50`. */
@@ -42,15 +51,18 @@ object MoneyFormat {
         BigDecimal.valueOf(minor, CurrencyScale.scaleOf(currencyCode)).toPlainString()
 
     /**
-     * The currency's spoken name for TalkBack, plural-aware where the platform knows it
-     * ("euros", "Japanese yen"); falls back to the code.
+     * The currency's spoken name for TalkBack, in the plural form the locale's rules pick for the
+     * amount ("euro"/"euros", or Polish "złote"/"złotych"); falls back to the code.
      */
     fun spokenCurrency(minor: Long, currencyCode: String, locale: Locale = Locale.getDefault()): String =
         runCatching {
-            val oneUnit = BigInteger.TEN.pow(CurrencyScale.scaleOf(currencyCode)).toLong()
-            val pluralCount = if (minor == oneUnit || minor == -oneUnit) "one" else "other"
+            val uLocale = ULocale.forLocale(locale)
+            val amount = BigDecimal.valueOf(minor, CurrencyScale.scaleOf(currencyCode)).abs()
+            // Only a key for the plural category, never stored or summed: API 26's PluralRules
+            // takes a double. Whole amounts, the common case, convert exactly.
+            val pluralCount = PluralRules.forLocale(uLocale).select(amount.toDouble())
             Currency.getInstance(currencyCode)
-                .getName(ULocale.forLocale(locale), Currency.PLURAL_LONG_NAME, pluralCount, null)
+                .getName(uLocale, Currency.PLURAL_LONG_NAME, pluralCount, null)
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: currencyCode
 
     /** "minus 12.50 euros" or "12.50 euros", read from the sign of [minor]. */

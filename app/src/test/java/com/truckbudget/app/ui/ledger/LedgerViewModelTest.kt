@@ -9,12 +9,22 @@ import com.truckbudget.app.data.repo.AccountRepository
 import com.truckbudget.app.data.repo.TransactionRepository
 import com.truckbudget.app.domain.model.Transaction
 import com.truckbudget.app.domain.model.TransactionType
+import com.truckbudget.app.R
+import com.truckbudget.app.domain.service.ValidationReason
+import com.truckbudget.app.time.LocalDays
 import com.truckbudget.app.ui.MainDispatcherRule
+import com.truckbudget.app.ui.common.restoreFailedRes
+import java.time.LocalDate
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -33,13 +43,16 @@ class LedgerViewModelTest {
     private lateinit var transactions: TransactionRepository
     private lateinit var vm: LedgerViewModel
 
+    /** "Today" as the test sets it; the production ticker moves it at local midnight. */
+    private val today = MutableStateFlow(LocalDate.of(2026, 12, 12))
+
     @Before
     fun setUp() {
         db = DbTestSupport.inMemoryDatabase()
         val clock = DbTestSupport.fixedClock()
         accounts = AccountRepository(db, clock)
         transactions = TransactionRepository(db, clock)
-        vm = LedgerViewModel(accounts, transactions, clock)
+        vm = LedgerViewModel(accounts, transactions, LocalDays { today })
     }
 
     @After
@@ -125,14 +138,95 @@ class LedgerViewModelTest {
         val deleted = transactions.getById(id)!!
         transactions.deleteById(id)
         vm.uiState.awaitValue { it.hasAccounts && !it.hasEntries }
+        vm.onEntryDeleted(deleted)
+        assertEquals(deleted, vm.uiState.awaitValue { it.pendingUndo != null }.pendingUndo)
 
-        vm.undoDelete(deleted)
+        vm.undoDelete()
 
         // A lagging emission may still show the deleted row; wait for the re-inserted one.
         val state = vm.uiState.awaitValue { s -> s.days.flatMap { it.entries }.any { it.id != id } }
         val row = state.days.single().entries.single()
         assertEquals(7_00L, row.amountMinor)
         assertTrue(transactions.getById(row.id)!!.createdAtUtc == 1_234L)
+        assertNull(state.pendingUndo)
+        assertNull(state.message)
+    }
+
+    @Test
+    fun theUndoOffer_survivesLeavingTheScreen_untilItIsTakenOrLetGo() = runTest {
+        val screen = backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        val eur = accounts.insert(account("Card", "EUR"))
+        val id = transactions.insert(expense(eur, 7_00, day(2026, 12, 12)))
+        val deleted = transactions.getById(id)!!
+        transactions.deleteById(id)
+        vm.onEntryDeleted(deleted)
+        vm.uiState.awaitValue { it.pendingUndo != null }
+
+        // Another tab: the ledger screen stops collecting, longer than the sharing timeout.
+        screen.cancel()
+        advanceTimeBy(10_000)
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+
+        assertEquals(deleted, vm.uiState.awaitValue { !it.isLoading }.pendingUndo)
+        vm.dismissUndo()
+        assertNull(vm.uiState.awaitValue { it.pendingUndo == null }.pendingUndo)
+        vm.undoDelete()
+        assertEquals(0L, transactions.observeFeed().first().size.toLong())
+    }
+
+    @Test
+    fun aRefusedUndo_saysWhy_andLeavesTheEntryDeleted() = runTest {
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        val eur = accounts.insert(account("Card", "EUR"))
+        val id = transactions.insert(expense(eur, 7_00, day(2026, 12, 12)))
+        val deleted = transactions.getById(id)!!
+        transactions.deleteById(id)
+        accounts.archive(eur)
+        vm.onEntryDeleted(deleted)
+
+        vm.undoDelete()
+
+        val state = vm.uiState.awaitValue { it.message != null }
+        val message = state.message as LedgerMessage.RestoreFailed
+        assertEquals(ValidationReason.ACCOUNT_ARCHIVED, message.reason)
+        assertEquals(R.string.entry_restore_failed_account_archived, message.reason.restoreFailedRes)
+        assertNull(state.pendingUndo)
+        assertTrue(transactions.observeFeed().first().isEmpty())
+        vm.consumeMessage()
+        assertNull(vm.uiState.awaitValue { it.message == null }.message)
+    }
+
+    @Test
+    fun restoreFailedMessages_nameTheArchivedReference_orFallBack() {
+        assertEquals(
+            R.string.entry_restore_failed_account_archived,
+            ValidationReason.TARGET_ACCOUNT_ARCHIVED.restoreFailedRes,
+        )
+        assertEquals(
+            R.string.entry_restore_failed_category_archived,
+            ValidationReason.CATEGORY_ARCHIVED.restoreFailedRes,
+        )
+        assertEquals(R.string.entry_restore_failed, ValidationReason.AMOUNT_NOT_POSITIVE.restoreFailedRes)
+        assertEquals(R.string.entry_restore_failed, (null as ValidationReason?).restoreFailedRes)
+    }
+
+    @Test
+    fun aNewDay_movesTheRelativeDayHeads_andTheCurrentYear() = runTest {
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        val eur = accounts.insert(account("Card", "EUR"))
+        transactions.insert(expense(eur, 7_00, day(2026, 12, 12)))
+        assertEquals(
+            RelativeDay.TODAY,
+            vm.uiState.awaitValue { it.hasEntries }.days.single().relativeDay,
+        )
+
+        today.value = LocalDate.of(2026, 12, 13)
+        val nextDay = vm.uiState.awaitValue { it.days.singleOrNull()?.relativeDay == RelativeDay.YESTERDAY }
+        assertEquals(2026, nextDay.currentYear)
+
+        today.value = LocalDate.of(2027, 1, 1)
+        val newYear = vm.uiState.awaitValue { it.currentYear == 2027 }
+        assertEquals(RelativeDay.OTHER, newYear.days.single().relativeDay)
     }
 
     private fun expense(account: Long, amount: Long, date: Long) = Transaction(

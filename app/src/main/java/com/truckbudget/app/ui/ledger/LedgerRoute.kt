@@ -12,10 +12,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.truckbudget.app.R
+import com.truckbudget.app.ui.common.restoreFailedRes
 import com.truckbudget.app.ui.transaction.SlipActions
 import com.truckbudget.app.ui.transaction.SlipOutcome
 import com.truckbudget.app.ui.transaction.TransactionSheet
@@ -36,8 +37,7 @@ fun LedgerRoute(
     val scope = rememberCoroutineScope()
     var ruleInId by rememberSaveable { mutableStateOf<Long?>(null) }
 
-    val deletedMessage = stringResource(R.string.entry_deleted)
-    val undoLabel = stringResource(R.string.action_undo)
+    val resources = LocalResources.current
     LaunchedEffect(sheet.outcome) {
         when (val outcome = sheet.outcome) {
             null -> Unit
@@ -47,17 +47,41 @@ fun LedgerRoute(
             }
             is SlipOutcome.Deleted -> {
                 sheetViewModel.consumeOutcome()
+                ledgerViewModel.onEntryDeleted(outcome.transaction)
+            }
+            SlipOutcome.EntryMissing -> {
+                sheetViewModel.consumeOutcome()
                 // Its own scope: consuming the outcome restarts this effect.
                 scope.launch {
-                    val result = snackbarHostState.showSnackbar(
-                        message = deletedMessage,
-                        actionLabel = undoLabel,
-                        duration = SnackbarDuration.Long,
-                    )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        ledgerViewModel.undoDelete(outcome.transaction)
-                    }
+                    snackbarHostState.showSnackbar(resources.getString(R.string.entry_missing))
                 }
+            }
+        }
+    }
+
+    // The undo offer is held by the view model. Leaving the tab cancels this snackbar without
+    // answering it, so the offer is shown again on return; only a timeout or swipe lets it go.
+    LaunchedEffect(state.pendingUndo) {
+        if (state.pendingUndo == null) return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = resources.getString(R.string.entry_deleted),
+            actionLabel = resources.getString(R.string.action_undo),
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            ledgerViewModel.undoDelete()
+        } else {
+            ledgerViewModel.dismissUndo()
+        }
+    }
+
+    LaunchedEffect(state.message) {
+        val message = state.message ?: return@LaunchedEffect
+        ledgerViewModel.consumeMessage()
+        scope.launch {
+            when (message) {
+                is LedgerMessage.RestoreFailed ->
+                    snackbarHostState.showSnackbar(resources.getString(message.reason.restoreFailedRes))
             }
         }
     }
