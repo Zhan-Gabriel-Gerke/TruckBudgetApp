@@ -5,6 +5,7 @@ import com.truckbudget.app.data.db.AppDatabase
 import com.truckbudget.app.data.db.entity.CategoryExpense
 import com.truckbudget.app.data.db.entity.TransactionWithDetails
 import com.truckbudget.app.domain.model.Transaction
+import com.truckbudget.app.domain.model.TransactionType
 import com.truckbudget.app.domain.service.TransactionValidator
 import com.truckbudget.app.domain.service.ValidationReason
 import com.truckbudget.app.domain.service.ValidationResult
@@ -42,24 +43,30 @@ class TransactionRepository @Inject constructor(
     suspend fun getById(id: Long): Transaction? = transactionDao.getById(id)?.toDomain()
 
     /**
-     * Validates and inserts [draft]. An archived account, target account or category is rejected.
-     * `created_at_utc` is taken from the clock unless the draft carries a non-zero value. A draft
-     * id of 0 lets the database assign one.
+     * Validates and inserts [draft], which must not be saved yet (`id == 0`). An archived
+     * account, target account or category is rejected. `created_at_utc` is taken from the clock
+     * unless the draft carries a non-zero value. A same-currency transfer whose
+     * `targetAmountMinor` equals `amountMinor` is stored with `null`.
      *
      * @return The id of the new transaction.
+     * @throws IllegalArgumentException If the draft's id is not 0.
      * @throws InvalidTransactionException If the draft breaks a validation rule.
      */
-    suspend fun insert(draft: Transaction): Long = database.withTransaction {
-        validate(draft, existing = null)
-        val createdAtUtc = if (draft.createdAtUtc != 0L) draft.createdAtUtc else clock.millis()
-        transactionDao.insert(draft.copy(createdAtUtc = createdAtUtc).toEntity())
+    suspend fun insert(draft: Transaction): Long {
+        require(draft.id == 0L) { "A new transaction must have id 0, not ${draft.id}" }
+        return database.withTransaction {
+            val valid = validate(draft, existing = null)
+            val createdAtUtc = if (valid.createdAtUtc != 0L) valid.createdAtUtc else clock.millis()
+            transactionDao.insert(valid.copy(createdAtUtc = createdAtUtc).toEntity())
+        }
     }
 
     /**
      * Validates [draft] and overwrites the stored transaction with the same id. An archived
      * reference is rejected only when it differs from the stored row's value, so an old
      * transaction on an archived account can still be edited. The stored `created_at_utc` is
-     * always kept; the draft's value is ignored.
+     * always kept; the draft's value is ignored. A same-currency transfer whose
+     * `targetAmountMinor` equals `amountMinor` is stored with `null`.
      *
      * @throws IllegalStateException If no transaction has the draft's id.
      * @throws InvalidTransactionException If the draft breaks a validation rule.
@@ -67,27 +74,35 @@ class TransactionRepository @Inject constructor(
     suspend fun update(draft: Transaction): Unit = database.withTransaction {
         val existing = transactionDao.getById(draft.id)
             ?: throw IllegalStateException("Transaction ${draft.id} does not exist")
-        validate(draft, existing.toDomain())
-        transactionDao.update(draft.copy(createdAtUtc = existing.createdAtUtc).toEntity())
+        val valid = validate(draft, existing.toDomain())
+        transactionDao.update(valid.copy(createdAtUtc = existing.createdAtUtc).toEntity())
     }
 
     /** @return `true` if a transaction was deleted. */
     suspend fun deleteById(id: Long): Boolean = transactionDao.deleteById(id) > 0
 
     /**
-     * Loads the referenced account, target account and category and runs the validator. Must run
-     * inside the caller's database transaction.
+     * Loads the referenced account, target account and category, runs the validator, and
+     * returns the draft to store. Must run inside the caller's database transaction.
      *
      * @param existing The stored row on update, so that unchanged archived references pass.
+     * @return [draft], with `targetAmountMinor` set to `null` for a same-currency transfer whose
+     *   target amount equals its amount, so such transfers are always stored the same way.
      */
-    private suspend fun validate(draft: Transaction, existing: Transaction?) {
+    private suspend fun validate(draft: Transaction, existing: Transaction?): Transaction {
+        val account = accountDao.getById(draft.accountId)?.toDomain()
+        val targetAccount = draft.targetAccountId?.let { accountDao.getById(it) }?.toDomain()
         val result = TransactionValidator.validate(
             draft = draft,
-            account = accountDao.getById(draft.accountId)?.toDomain(),
+            account = account,
             category = draft.categoryId?.let { categoryDao.getById(it) }?.toDomain(),
-            targetAccount = draft.targetAccountId?.let { accountDao.getById(it) }?.toDomain(),
+            targetAccount = targetAccount,
             existing = existing,
         )
         if (result is ValidationResult.Invalid) throw InvalidTransactionException(result.reason)
+        val isRedundantTargetAmount = draft.type == TransactionType.TRANSFER &&
+            account?.currencyCode == targetAccount?.currencyCode &&
+            draft.targetAmountMinor == draft.amountMinor
+        return if (isRedundantTargetAmount) draft.copy(targetAmountMinor = null) else draft
     }
 }

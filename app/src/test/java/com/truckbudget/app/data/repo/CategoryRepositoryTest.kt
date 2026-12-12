@@ -114,6 +114,20 @@ class CategoryRepositoryTest {
     }
 
     @Test
+    fun insert_rejectsANonZeroId() = runTest {
+        listOf(1L, 999L).forEach { id ->
+            try {
+                repo.insert(category("Fuel").copy(id = id))
+                fail("Expected IllegalArgumentException for id $id")
+            } catch (expected: IllegalArgumentException) {
+                // Expected.
+            }
+        }
+        assertEquals(20L, db.countRows("categories"))
+        assertEquals("Groceries", repo.getById(1)!!.name)
+    }
+
+    @Test
     fun archive_hidesFromActiveListsButKeepsTheRow() = runTest {
         repo.archive(2)
 

@@ -38,16 +38,19 @@ class BudgetRepository @Inject constructor(
      * Inserts or updates [budget].
      *
      * - Id 0: if the category, month and currency already have a budget, that row is updated
-     *   (its id is kept); otherwise a new row is inserted.
+     *   (its id is kept); otherwise a new row is inserted, which requires a category that is
+     *   not archived.
      * - Non-zero id: that row must exist and is updated. If another row already holds the same
      *   category, month and currency, the call is rejected instead of breaking the unique index.
+     * - Updating an existing row is allowed even when its category is archived.
      *
      * No `SQLiteConstraintException` escapes, and the returned id is always that of a saved row.
      *
      * @return The id of the stored budget.
      * @throws IllegalArgumentException If the limit is not positive, the category is missing or
      *   not an expense category, the currency is not ISO 4217, the month is not a valid
-     *   `YYYY-MM` month, or a non-zero id would collide with another budget's key.
+     *   `YYYY-MM` month, a non-zero id would collide with another budget's key, or a new row
+     *   would be created for an archived category.
      * @throws IllegalStateException If a non-zero id refers to no budget.
      */
     suspend fun upsert(budget: MonthlyBudget): Long = database.withTransaction {
@@ -72,6 +75,9 @@ class BudgetRepository @Inject constructor(
             budgetDao.upsert(budget.copy(id = sameKey.id).toEntity())
             sameKey.id
         } else {
+            require(!category.isArchived) {
+                "Budget category ${budget.categoryId} is archived; no new budget can use it"
+            }
             budgetDao.upsert(budget.toEntity())
         }
     }

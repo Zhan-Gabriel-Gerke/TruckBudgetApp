@@ -172,10 +172,34 @@ class TransactionRepositoryTest {
     )
 
     @Test
-    fun insert_acceptsSameCurrencyTransferWithAnEqualTargetAmount() = runTest {
+    fun insert_storesSameCurrencyTransferWithAnEqualTargetAmountAsNull() = runTest {
         val id = repo.insert(transfer(from = eur, to = eur2, amount = 100, targetAmount = 100))
 
+        assertNull(repo.getById(id)!!.targetAmountMinor)
+    }
+
+    @Test
+    fun insert_keepsTheTargetAmountOfACrossCurrencyTransferEvenWhenEqual() = runTest {
+        val id = repo.insert(transfer(from = eur, to = usd, amount = 100, targetAmount = 100))
+
         assertEquals(100L, repo.getById(id)!!.targetAmountMinor)
+    }
+
+    @Test
+    fun insert_rejectsANonZeroIdWithoutTouchingTheExistingRow() = runTest {
+        val id = repo.insert(expense(eur, 100))
+        val stored = repo.getById(id)!!
+
+        listOf(id, 4242L).forEach { draftId ->
+            try {
+                repo.insert(expense(eur, 999).copy(id = draftId))
+                fail("Expected IllegalArgumentException")
+            } catch (expected: IllegalArgumentException) {
+                // Expected; never an SQLiteConstraintException.
+            }
+        }
+        assertEquals(stored, repo.getById(id))
+        assertEquals(1L, db.countRows("transactions"))
     }
 
     @Test
@@ -365,6 +389,29 @@ class TransactionRepositoryTest {
     }
 
     @Test
+    fun update_storesSameCurrencyTransferWithAnEqualTargetAmountAsNull() = runTest {
+        val id = repo.insert(transfer(from = eur, to = eur2, amount = 100))
+
+        repo.update(repo.getById(id)!!.copy(amountMinor = 250, targetAmountMinor = 250))
+
+        val stored = repo.getById(id)!!
+        assertEquals(250L, stored.amountMinor)
+        assertNull(stored.targetAmountMinor)
+    }
+
+    @Test
+    fun update_editingTheAmountOfAStoredSameCurrencyTransfer_keepsTargetAmountNull() = runTest {
+        val id = repo.insert(transfer(from = eur, to = eur2, amount = 100, targetAmount = 100))
+        assertNull(repo.getById(id)!!.targetAmountMinor)
+
+        repo.update(repo.getById(id)!!.copy(amountMinor = 175))
+
+        val stored = repo.getById(id)!!
+        assertEquals(175L, stored.amountMinor)
+        assertNull(stored.targetAmountMinor)
+    }
+
+    @Test
     fun deleteById_reportsWhetherARowWasDeleted() = runTest {
         val id = repo.insert(expense(eur, 100))
 
@@ -389,6 +436,18 @@ class TransactionRepositoryTest {
         val ids = repo.observeFeed().first().map { it.transaction.id }
 
         assertEquals(listOf(newestDay, newerOnDay2, olderOnDay2, day1), ids)
+    }
+
+    @Test
+    fun feed_breaksTiesOfDateAndCreatedAtByIdDesc() = runTest {
+        val d = day(2026, 12, 5)
+        val first = repo.insert(expense(eur, 1, date = d).copy(createdAtUtc = 7_000))
+        val second = repo.insert(income(eur, 2, date = d).copy(createdAtUtc = 7_000))
+        val third = repo.insert(expense(eur, 3, date = d).copy(createdAtUtc = 7_000))
+
+        val ids = repo.observeFeed().first().map { it.transaction.id }
+
+        assertEquals(listOf(third, second, first), ids)
     }
 
     @Test

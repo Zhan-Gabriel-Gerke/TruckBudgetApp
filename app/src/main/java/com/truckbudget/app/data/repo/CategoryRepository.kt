@@ -27,10 +27,13 @@ class CategoryRepository @Inject constructor(
     suspend fun getById(id: Long): Category? = categoryDao.getById(id)?.toDomain()
 
     /**
+     * Inserts [category], which must not be saved yet (`id == 0`).
+     *
      * @return The id of the new category.
-     * @throws IllegalArgumentException If the name is blank.
+     * @throws IllegalArgumentException If the id is not 0 or the name is blank.
      */
     suspend fun insert(category: Category): Long {
+        require(category.id == 0L) { "A new category must have id 0, not ${category.id}" }
         validate(category)
         return categoryDao.insert(category.toEntity())
     }

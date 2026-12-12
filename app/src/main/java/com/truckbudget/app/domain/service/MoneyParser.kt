@@ -2,7 +2,6 @@ package com.truckbudget.app.domain.service
 
 import java.math.BigDecimal
 import java.text.NumberFormat
-import java.util.Currency
 import java.util.Locale
 
 /** Why a user-entered amount could not be parsed. */
@@ -13,8 +12,13 @@ enum class MoneyParseError {
     /** The input is not a plain decimal number. */
     NOT_A_NUMBER,
 
-    /** The input has more decimal places than allowed: `min(2, currency scale)`. */
-    MORE_THAN_TWO_DECIMALS,
+    /**
+     * The input has more than two decimal digits as typed (so `"1,000"` and `"1.000"`, which
+     * may mean a thousand, are never read as one unit), or more significant decimals than
+     * `min(2, scale)` allows, where scale is [CurrencyScale.scaleOf] the currency. Within the
+     * two typed digits, trailing zeros do not count.
+     */
+    TOO_MANY_DECIMALS,
 
     /** The amount does not fit in a `Long`. */
     OUT_OF_RANGE,
@@ -39,34 +43,39 @@ object MoneyParser {
     /**
      * Parses [input] into minor units of [currencyCode].
      *
-     * The currency's scale is `Currency.getInstance(currencyCode).defaultFractionDigits`, or 2
-     * when the currency has none (a negative value). The input may have at most `min(2, scale)`
-     * decimals, so `JPY` (scale 0) accepts none and `KWD` (scale 3) accepts two. The value is
-     * converted with `movePointRight(scale)`: `"12.5"` is `1250` in `EUR`, `12500` in `KWD`.
+     * The scale is the app's fixed [CurrencyScale.scaleOf] the currency. At most two decimal
+     * digits may be typed (the specification's limit; a third digit could be a grouping
+     * separator, so `"1,000"` is rejected rather than read as one unit). Trailing zeros of those
+     * digits are then dropped, and what remains may have at most `min(2, scale)` decimals, so
+     * `JPY` (scale 0) accepts `"1000.0"` but not `"12.5"`. The value is converted with
+     * `movePointRight(scale)`: `"12.5"` is `1250` in `EUR` and `12500` in `KWD`.
      *
      * Accepted form, after surrounding whitespace is trimmed: an optional `+` or `-` sign, then
      * ASCII digits with at most one decimal separator, which may be `.` or `,`. Either side of
-     * the separator may be empty (`.5` and `12.` are accepted), but not both. Leading and
-     * trailing zeros are allowed. Grouping separators, currency symbols, exponents and
+     * the separator may be empty (`.5` and `12.` are accepted), but not both. Leading zeros
+     * are allowed. Grouping separators, currency symbols, exponents and
      * whitespace inside the number are rejected. The result does not depend on the locale.
      *
      * @return [MoneyParseResult.Parsed], or [MoneyParseResult.Invalid] with the first error found;
-     *   too many decimals for the currency is [MoneyParseError.MORE_THAN_TWO_DECIMALS].
+     *   too many decimals for the currency is [MoneyParseError.TOO_MANY_DECIMALS].
      * @throws IllegalArgumentException If [currencyCode] is not an ISO 4217 code.
      */
     fun parseMinor(input: String, currencyCode: String): MoneyParseResult {
-        val scale = scaleOf(currencyCode)
+        val scale = CurrencyScale.scaleOf(currencyCode)
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return MoneyParseResult.Invalid(MoneyParseError.EMPTY)
 
         val match = PLAIN_NUMBER.matchEntire(trimmed)
             ?: return MoneyParseResult.Invalid(MoneyParseError.NOT_A_NUMBER)
-        val (sign, integerDigits, fractionDigits) = match.destructured
-        if (integerDigits.isEmpty() && fractionDigits.isEmpty()) {
+        val (sign, integerDigits, rawFractionDigits) = match.destructured
+        if (integerDigits.isEmpty() && rawFractionDigits.isEmpty()) {
             return MoneyParseResult.Invalid(MoneyParseError.NOT_A_NUMBER)
         }
-        if (fractionDigits.length > minOf(MAX_FRACTION_DIGITS, scale)) {
-            return MoneyParseResult.Invalid(MoneyParseError.MORE_THAN_TWO_DECIMALS)
+        val fractionDigits = rawFractionDigits.trimEnd('0')
+        if (rawFractionDigits.length > MAX_FRACTION_DIGITS ||
+            fractionDigits.length > minOf(MAX_FRACTION_DIGITS, scale)
+        ) {
+            return MoneyParseResult.Invalid(MoneyParseError.TOO_MANY_DECIMALS)
         }
 
         val value = BigDecimal(
@@ -91,7 +100,7 @@ object MoneyParser {
 
     /** As [format], with explicit [locale] symbols. */
     fun format(minor: Long, currencyCode: String, locale: Locale): String {
-        val scale = scaleOf(currencyCode)
+        val scale = CurrencyScale.scaleOf(currencyCode)
         val numberFormat = NumberFormat.getNumberInstance(locale).apply {
             minimumFractionDigits = scale
             maximumFractionDigits = scale
@@ -99,19 +108,8 @@ object MoneyParser {
         return numberFormat.format(BigDecimal.valueOf(minor, scale))
     }
 
-    /**
-     * The number of minor-unit digits of [currencyCode]; 2 when the currency defines none.
-     *
-     * @throws IllegalArgumentException If [currencyCode] is not an ISO 4217 code.
-     */
-    fun scaleOf(currencyCode: String): Int {
-        val digits = Currency.getInstance(currencyCode).defaultFractionDigits
-        return if (digits < 0) DEFAULT_SCALE else digits
-    }
-
     /** An optional sign, optional integer digits, and an optional `.` or `,` with digits. */
     private val PLAIN_NUMBER = Regex("""^([+-]?)([0-9]*)(?:[.,]([0-9]*))?$""")
 
     private const val MAX_FRACTION_DIGITS = 2
-    private const val DEFAULT_SCALE = 2
 }

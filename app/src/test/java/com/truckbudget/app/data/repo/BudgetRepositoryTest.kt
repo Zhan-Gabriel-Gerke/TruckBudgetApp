@@ -137,6 +137,34 @@ class BudgetRepositoryTest {
     }
 
     @Test
+    fun upsert_rejectsANewBudgetForAnArchivedCategory() = runTest {
+        CategoryRepository(db).archive(2)
+
+        assertUpsertRejected(budget(category = 2))
+    }
+
+    @Test
+    fun upsert_stillUpdatesAnExistingBudgetWhoseCategoryWasArchived() = runTest {
+        val id = repo.upsert(budget(category = 2, limit = 100_00))
+        CategoryRepository(db).archive(2)
+
+        // By natural key (id 0) and by explicit id.
+        assertEquals(id, repo.upsert(budget(category = 2, limit = 80_00)))
+        assertEquals(80_00L, db.monthlyBudgetDao().getById(id)!!.limitMinor)
+        assertEquals(id, repo.upsert(budget(category = 2, limit = 60_00).copy(id = id)))
+        assertEquals(60_00L, db.monthlyBudgetDao().getById(id)!!.limitMinor)
+        assertEquals(1L, db.countRows("monthly_budgets"))
+        // A new month would be a new row, which is rejected.
+        try {
+            repo.upsert(budget(category = 2, month = "2027-01"))
+            fail("Expected IllegalArgumentException")
+        } catch (expected: IllegalArgumentException) {
+            // Expected.
+        }
+        assertEquals(1L, db.countRows("monthly_budgets"))
+    }
+
+    @Test
     fun upsert_differentCurrencyOrMonthOrCategory_addsSeparateBudgets() = runTest {
         val base = repo.upsert(budget())
         val otherCurrency = repo.upsert(budget(currency = "USD"))

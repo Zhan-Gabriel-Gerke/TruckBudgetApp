@@ -17,7 +17,10 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface TransactionDao {
 
-    /** Every transaction, newest accounting date first, then newest creation time first. */
+    /**
+     * Every transaction, newest accounting date first, then newest creation time first, then
+     * highest id first so that rows with equal date and creation time keep a stable order.
+     */
     @Query(
         """
         SELECT
@@ -31,7 +34,7 @@ interface TransactionDao {
         INNER JOIN accounts a ON a.id = t.account_id
         LEFT JOIN accounts ta ON ta.id = t.target_account_id
         LEFT JOIN categories c ON c.id = t.category_id
-        ORDER BY t.date_epoch_day DESC, t.created_at_utc DESC
+        ORDER BY t.date_epoch_day DESC, t.created_at_utc DESC, t.id DESC
         """,
     )
     fun observeFeed(): Flow<List<TransactionWithDetails>>

@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.truckbudget.app.data.db.AppDatabase
 import com.truckbudget.app.data.db.entity.AccountWithBalance
 import com.truckbudget.app.domain.model.Account
+import com.truckbudget.app.domain.service.CurrencyScale
 import java.time.Clock
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -30,13 +31,15 @@ class AccountRepository @Inject constructor(
     suspend fun getById(id: Long): Account? = accountDao.getById(id)?.toDomain()
 
     /**
-     * Inserts [account]. `created_at_utc` is taken from the clock unless the account carries a
-     * non-zero value.
+     * Inserts [account], which must not be saved yet (`id == 0`). `created_at_utc` is taken from
+     * the clock unless the account carries a non-zero value.
      *
      * @return The id of the new account.
-     * @throws IllegalArgumentException If the name is blank or the currency is not ISO 4217.
+     * @throws IllegalArgumentException If the id is not 0, the name is blank or the currency is
+     *   not ISO 4217.
      */
     suspend fun insert(account: Account): Long {
+        require(account.id == 0L) { "A new account must have id 0, not ${account.id}" }
         validate(account)
         val createdAtUtc = if (account.createdAtUtc != 0L) account.createdAtUtc else clock.millis()
         return accountDao.insert(account.copy(createdAtUtc = createdAtUtc).toEntity())
@@ -44,11 +47,12 @@ class AccountRepository @Inject constructor(
 
     /**
      * Overwrites the stored account with the same id, including its archived flag. The stored
-     * `created_at_utc` is always kept. The currency may change only while no transaction refers
-     * to the account (as `account_id` or `target_account_id`).
+     * `created_at_utc` is always kept. The currency may change only to one with the same
+     * [CurrencyScale], and only while no transaction refers to the account (as `account_id` or
+     * `target_account_id`); otherwise stored minor amounts would change meaning.
      *
      * @throws IllegalArgumentException If the name is blank, the currency is not ISO 4217, or the
-     *   currency changes on an account that has transactions.
+     *   currency changes to one with another scale or on an account that has transactions.
      * @throws IllegalStateException If no account has this id.
      */
     suspend fun update(account: Account) {
@@ -57,10 +61,18 @@ class AccountRepository @Inject constructor(
             val stored = checkNotNull(accountDao.getById(account.id)) {
                 "Account ${account.id} does not exist"
             }
-            require(
-                account.currencyCode == stored.currencyCode ||
-                    transactionDao.countReferencingAccount(account.id) == 0,
-            ) { "Account ${account.id} has transactions; its currency cannot change" }
+            if (account.currencyCode != stored.currencyCode) {
+                require(
+                    CurrencyScale.scaleOf(account.currencyCode) ==
+                        CurrencyScale.scaleOf(stored.currencyCode),
+                ) {
+                    "Account ${account.id} cannot change from ${stored.currencyCode} to " +
+                        "${account.currencyCode}: the minor-unit scales differ"
+                }
+                require(transactionDao.countReferencingAccount(account.id) == 0) {
+                    "Account ${account.id} has transactions; its currency cannot change"
+                }
+            }
             accountDao.update(account.copy(createdAtUtc = stored.createdAtUtc).toEntity())
         }
     }

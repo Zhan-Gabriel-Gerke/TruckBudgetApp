@@ -110,6 +110,34 @@ class AccountRepositoryTest {
     }
 
     @Test
+    fun update_rejectsACurrencyChangeToAnotherScaleEvenWithoutTransactions() = runTest {
+        val id = repo.insert(account("Card", "EUR"))
+        val stored = repo.getById(id)!!
+
+        listOf("JPY", "KWD", "IQD").forEach { code ->
+            assertRejected<IllegalArgumentException> { repo.update(stored.copy(currencyCode = code)) }
+        }
+        assertEquals(stored, repo.getById(id))
+
+        // Same scale and no transactions: allowed, and back again.
+        repo.update(stored.copy(currencyCode = "GBP"))
+        assertEquals("GBP", repo.getById(id)!!.currencyCode)
+        val yen = repo.insert(account("Yen", "JPY"))
+        repo.update(repo.getById(yen)!!.copy(currencyCode = "KRW"))
+        assertEquals("KRW", repo.getById(yen)!!.currencyCode)
+    }
+
+    @Test
+    fun insert_rejectsANonZeroId() = runTest {
+        val existing = repo.insert(account("Card", "EUR"))
+
+        assertRejected<IllegalArgumentException> { repo.insert(account("Copy", "EUR").copy(id = existing)) }
+        assertRejected<IllegalArgumentException> { repo.insert(account("New", "EUR").copy(id = 777)) }
+        assertEquals(1L, db.countRows("accounts"))
+        assertEquals("Card", repo.getById(existing)!!.name)
+    }
+
+    @Test
     fun update_keepsTheStoredCreationTime() = runTest {
         val id = repo.insert(account("Card", "EUR"))
         val created = repo.getById(id)!!.createdAtUtc
