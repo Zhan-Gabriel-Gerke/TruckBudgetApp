@@ -46,7 +46,7 @@ import com.truckbudget.app.R
 import com.truckbudget.app.ui.accounts.AccountsRoute as AccountsDestination
 import com.truckbudget.app.ui.budgets.BudgetsRoute as BudgetsDestination
 import com.truckbudget.app.ui.ledger.LedgerRoute as LedgerDestination
-import com.truckbudget.app.ui.placeholder.LaterPageScreen
+import com.truckbudget.app.ui.settings.SettingsRoute as SettingsDestination
 import com.truckbudget.app.ui.theme.Ledger
 import kotlin.reflect.KClass
 
@@ -157,11 +157,7 @@ fun AppNavHost(
                     )
                 }
                 composable<SettingsRoute> {
-                    LaterPageScreen(
-                        title = stringResource(R.string.destination_settings),
-                        head = stringResource(R.string.settings_placeholder_head),
-                        body = stringResource(R.string.settings_placeholder_body),
-                    )
+                    SettingsDestination()
                 }
             }
         }

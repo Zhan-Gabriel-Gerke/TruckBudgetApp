@@ -1,5 +1,9 @@
 package com.truckbudget.app.ui.screenshot
 
+import com.truckbudget.app.data.backup.BackupCounts
+import com.truckbudget.app.data.backup.BackupProblem
+import com.truckbudget.app.data.backup.BackupTable
+import com.truckbudget.app.data.backup.ImportResult
 import com.truckbudget.app.data.db.DefaultCategories
 import com.truckbudget.app.data.db.entity.AccountEntity
 import com.truckbudget.app.data.db.entity.AccountWithBalance
@@ -9,6 +13,7 @@ import com.truckbudget.app.data.db.entity.MonthlyBudgetEntity
 import com.truckbudget.app.data.db.entity.TransactionEntity
 import com.truckbudget.app.data.db.entity.TransactionWithDetails
 import com.truckbudget.app.data.repo.toDomain
+import com.truckbudget.app.data.settings.ThemeMode
 import com.truckbudget.app.domain.model.AccountType
 import com.truckbudget.app.domain.model.CategoryType
 import com.truckbudget.app.domain.model.TransactionType
@@ -22,6 +27,10 @@ import com.truckbudget.app.ui.budgets.BudgetsUiState
 import com.truckbudget.app.ui.budgets.BudgetsViewModel
 import com.truckbudget.app.ui.ledger.LedgerUiState
 import com.truckbudget.app.ui.ledger.LedgerViewModel
+import com.truckbudget.app.ui.settings.BiometricAvailability
+import com.truckbudget.app.ui.settings.SettingsNotice
+import com.truckbudget.app.ui.settings.SettingsOperation
+import com.truckbudget.app.ui.settings.SettingsUiState
 import com.truckbudget.app.ui.transaction.AccountOption
 import com.truckbudget.app.ui.transaction.CategoryOption
 import com.truckbudget.app.ui.transaction.EntryMode
@@ -240,6 +249,34 @@ object SyntheticFixtures {
     val budgetSheetError = budgetSheetNew.copy(
         limitInput = "12.345",
         limitError = com.truckbudget.app.ui.budgets.LimitError.Unreadable(MoneyParseError.TOO_MANY_DECIMALS),
+    )
+
+    // endregion
+
+    // region settings
+
+    val settings = SettingsUiState(
+        isLoading = false,
+        themeMode = ThemeMode.SYSTEM,
+        defaultCurrencyCode = "EUR",
+        biometricLockEnabled = false,
+    )
+
+    val settingsImportSuccess = settings.copy(
+        biometricLockEnabled = true,
+        notice = SettingsNotice.ImportSucceeded(BackupCounts(5, 20, 142, 5)),
+    )
+
+    val settingsImportBusy = settings.copy(operation = SettingsOperation.IMPORT)
+
+    val settingsBiometricUnavailable = settings.copy(
+        notice = SettingsNotice.BiometricUnavailable(BiometricAvailability.NONE_ENROLLED),
+    )
+
+    val settingsImportError = settings.copy(
+        notice = SettingsNotice.ImportFailed(
+            ImportResult.Invalid(BackupProblem.DuplicateId(BackupTable.ACCOUNTS, 17L)),
+        ),
     )
 
     // endregion
