@@ -2,6 +2,8 @@ package com.truckbudget.app.ui.settings
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.os.Build
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -100,4 +102,19 @@ tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (this) {
     is FragmentActivity -> this
     is ContextWrapper -> baseContext.findFragmentActivity()
     else -> null
+}
+
+/** Opens strong-biometric enrolment where Android provides it, with security settings as fallback. */
+fun FragmentActivity.openBiometricSecuritySettings() {
+    val enroll = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        Intent(android.provider.Settings.ACTION_BIOMETRIC_ENROLL).putExtra(
+            android.provider.Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
+            BiometricManager.Authenticators.BIOMETRIC_STRONG,
+        )
+    } else {
+        Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)
+    }
+    runCatching { startActivity(enroll) }.onFailure {
+        runCatching { startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
+    }
 }

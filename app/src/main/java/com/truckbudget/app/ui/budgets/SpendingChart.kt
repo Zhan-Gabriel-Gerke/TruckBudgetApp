@@ -13,6 +13,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
@@ -143,7 +144,12 @@ internal fun SpendingChart(
     }
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = ink)
     val axisLabel = rememberAxisLabelComponent(style = labelStyle, padding = Insets(horizontal = 4.dp, vertical = 2.dp))
-    val categoryLabel = rememberAxisLabelComponent(style = labelStyle, padding = Insets(horizontal = 2.dp, vertical = 4.dp))
+    val categoryLabel = rememberAxisLabelComponent(
+        style = labelStyle,
+        lineCount = 1,
+        overflow = TextOverflow.Ellipsis,
+        padding = Insets(horizontal = 2.dp, vertical = 4.dp),
+    )
     val moneyFormatter = remember(currencyCode) {
         CartesianValueFormatter { _, value, _ -> MoneyFormat.axis(value.roundToLong(), currencyCode) }
     }

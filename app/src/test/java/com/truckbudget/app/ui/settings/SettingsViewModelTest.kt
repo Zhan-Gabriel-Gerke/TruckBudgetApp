@@ -96,7 +96,7 @@ class SettingsViewModelTest {
             !it.isLoading && it.themeMode == ThemeMode.DARK && it.defaultCurrencyCode == "JPY"
         }
         assertFalse(changed.biometricLockEnabled)
-        assertEquals("JPY", preferences.current().defaultCurrencyCode)
+        assertEquals("JPY", preferences.userPreferences.first().defaultCurrencyCode)
     }
 
     @Test
@@ -105,20 +105,20 @@ class SettingsViewModelTest {
         loaded()
 
         vm.onBiometricAuthenticationSucceeded(true)
-        assertFalse(preferences.current().biometricLockEnabled)
+        assertFalse(preferences.userPreferences.first().biometricLockEnabled)
 
         assertTrue(vm.beginBiometricChange(true))
         assertEquals(SettingsOperation.BIOMETRIC, vm.uiState.value.operation)
-        assertFalse(preferences.current().biometricLockEnabled)
+        assertFalse(preferences.userPreferences.first().biometricLockEnabled)
         vm.onBiometricAuthenticationSucceeded(true)
         vm.uiState.awaitValue { it.biometricLockEnabled && it.operation == null }
-        assertTrue(preferences.current().biometricLockEnabled)
+        assertTrue(preferences.userPreferences.first().biometricLockEnabled)
         assertEquals(SettingsNotice.BiometricLockChanged(true), vm.uiState.value.notice)
 
         assertTrue(vm.beginBiometricChange(false))
         vm.onBiometricAuthenticationSucceeded(false)
         vm.uiState.awaitValue { !it.biometricLockEnabled && it.operation == null }
-        assertFalse(preferences.current().biometricLockEnabled)
+        assertFalse(preferences.userPreferences.first().biometricLockEnabled)
     }
 
     @Test
@@ -130,12 +130,12 @@ class SettingsViewModelTest {
         vm.onBiometricAuthenticationCancelled()
         assertNull(vm.uiState.value.operation)
         assertNull(vm.uiState.value.notice)
-        assertFalse(preferences.current().biometricLockEnabled)
+        assertFalse(preferences.userPreferences.first().biometricLockEnabled)
 
         assertTrue(vm.beginBiometricChange(true))
         vm.onBiometricAuthenticationFailed()
         assertEquals(SettingsNotice.BiometricAuthenticationFailed, vm.uiState.value.notice)
-        assertFalse(preferences.current().biometricLockEnabled)
+        assertFalse(preferences.userPreferences.first().biometricLockEnabled)
 
         assertTrue(vm.beginBiometricChange(true))
         vm.onBiometricUnavailable(BiometricAvailability.NONE_ENROLLED)
@@ -143,7 +143,7 @@ class SettingsViewModelTest {
             SettingsNotice.BiometricUnavailable(BiometricAvailability.NONE_ENROLLED),
             vm.uiState.value.notice,
         )
-        assertFalse(preferences.current().biometricLockEnabled)
+        assertFalse(preferences.userPreferences.first().biometricLockEnabled)
     }
 
     @Test

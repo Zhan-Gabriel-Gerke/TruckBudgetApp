@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Budget Tracker</string>
 
     <!-- Top-level destinations -->
@@ -152,6 +152,7 @@
     <string name="budgets_empty_accounts_action">Open the first account</string>
     <string name="budgets_empty_title">No limits for %1$s</string>
     <string name="budgets_empty_body">Set a monthly limit on a category. Every expense in %1$s counts against it, and what is left is ruled here.</string>
+    <string name="budgets_empty_archived_body">No budgets are set for this month in %1$s. Archived accounts keep their spending history here; add an active account to set a new budget.</string>
     <string name="budgets_no_spending">Nothing spent in %1$s in %2$s.</string>
     <plurals name="budgets_chart_rest">
         <item quantity="one">%d more</item>
@@ -247,16 +248,17 @@
     <string name="settings_import_too_large">The backup is larger than %1$d MiB. Choose a smaller backup. Current data is unchanged.</string>
     <string name="settings_import_read_failed">The chosen file couldn\'t be opened or read. Current data is unchanged.</string>
     <string name="settings_import_write_failed">The backup was valid, but it couldn\'t be written. The original data was kept.</string>
-    <string name="settings_import_nonpositive_id">Invalid backup: %1$s row ID %2$d must be positive. Current data is unchanged.</string>
-    <string name="settings_import_duplicate_id">Invalid backup: %1$s ID %2$d appears more than once. Current data is unchanged.</string>
-    <string name="settings_import_blank_name">Invalid backup: %1$s ID %2$d has a blank name. Current data is unchanged.</string>
-    <string name="settings_import_unsupported_currency">Invalid backup: %1$s ID %2$d uses unsupported currency %3$s. Current data is unchanged.</string>
+    <!-- These numbers are row IDs, not quantities, so PluralsCandidate does not apply. -->
+    <string name="settings_import_nonpositive_id" tools:ignore="PluralsCandidate">Invalid backup: %1$s row ID %2$d must be positive. Current data is unchanged.</string>
+    <string name="settings_import_duplicate_id" tools:ignore="PluralsCandidate">Invalid backup: %1$s ID %2$d appears more than once. Current data is unchanged.</string>
+    <string name="settings_import_blank_name" tools:ignore="PluralsCandidate">Invalid backup: %1$s ID %2$d has a blank name. Current data is unchanged.</string>
+    <string name="settings_import_unsupported_currency" tools:ignore="PluralsCandidate">Invalid backup: %1$s ID %2$d uses unsupported currency %3$s. Current data is unchanged.</string>
     <string name="settings_import_invalid_transaction">Invalid transaction ID %1$d: %2$s Current data is unchanged.</string>
-    <string name="settings_import_bad_date">Invalid backup: transaction ID %1$d has a date outside the supported range. Current data is unchanged.</string>
-    <string name="settings_import_bad_budget_limit">Invalid backup: budget ID %1$d needs a limit greater than zero. Current data is unchanged.</string>
-    <string name="settings_import_bad_budget_month">Invalid backup: budget ID %1$d has invalid month “%2$s”. Use YYYY-MM. Current data is unchanged.</string>
-    <string name="settings_import_bad_budget_category">Invalid backup: budget ID %1$d refers to category ID %2$d, which is missing or not an expense category. Current data is unchanged.</string>
-    <string name="settings_import_duplicate_budget">Invalid backup: budget ID %1$d duplicates category ID %2$d, %3$s, %4$s. Current data is unchanged.</string>
+    <string name="settings_import_bad_date" tools:ignore="PluralsCandidate">Invalid backup: transaction ID %1$d has a date outside the supported range. Current data is unchanged.</string>
+    <string name="settings_import_bad_budget_limit" tools:ignore="PluralsCandidate">Invalid backup: budget ID %1$d needs a limit greater than zero. Current data is unchanged.</string>
+    <string name="settings_import_bad_budget_month" tools:ignore="PluralsCandidate">Invalid backup: budget ID %1$d has invalid month “%2$s”. Use YYYY-MM. Current data is unchanged.</string>
+    <string name="settings_import_bad_budget_category" tools:ignore="PluralsCandidate">Invalid backup: budget ID %1$d refers to category ID %2$d, which is missing or not an expense category. Current data is unchanged.</string>
+    <string name="settings_import_duplicate_budget" tools:ignore="PluralsCandidate">Invalid backup: budget ID %1$d duplicates category ID %2$d, %3$s, %4$s. Current data is unchanged.</string>
     <string name="backup_table_account">account</string>
     <string name="backup_table_category">category</string>
     <string name="backup_table_transaction">transaction</string>

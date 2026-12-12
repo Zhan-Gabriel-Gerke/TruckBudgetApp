@@ -1,12 +1,9 @@
 package com.truckbudget.app
 
-import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -26,6 +23,7 @@ import com.truckbudget.app.ui.security.AppLockViewModel
 import com.truckbudget.app.ui.settings.BiometricAvailability
 import com.truckbudget.app.ui.settings.BiometricPromptResult
 import com.truckbudget.app.ui.settings.StrongBiometricAuthenticator
+import com.truckbudget.app.ui.settings.openBiometricSecuritySettings
 import com.truckbudget.app.ui.theme.BudgetTrackerTheme
 import com.truckbudget.app.ui.theme.ThemeViewModel
 import dagger.hilt.android.AndroidEntryPoint
@@ -64,7 +62,7 @@ class MainActivity : FragmentActivity() {
                     lockUiState.isLocked -> AppLockScreen(
                         state = lockUiState,
                         onUnlock = appLockViewModel::requestAuthentication,
-                        onOpenSecuritySettings = ::openSecuritySettings,
+                        onOpenSecuritySettings = ::openBiometricSecuritySettings,
                     )
                     else -> AppNavHost()
                 }
@@ -113,20 +111,6 @@ class MainActivity : FragmentActivity() {
         } catch (_: RuntimeException) {
             activeBiometricPrompt = null
             appLockViewModel.onAuthenticationFailed(AppLockError.AUTHENTICATION_FAILED)
-        }
-    }
-
-    private fun openSecuritySettings() {
-        val enroll = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Intent(android.provider.Settings.ACTION_BIOMETRIC_ENROLL).putExtra(
-                android.provider.Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
-                BiometricManager.Authenticators.BIOMETRIC_STRONG,
-            )
-        } else {
-            Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)
-        }
-        runCatching { startActivity(enroll) }.onFailure {
-            runCatching { startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
         }
     }
 }

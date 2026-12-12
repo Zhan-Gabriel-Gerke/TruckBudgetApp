@@ -129,13 +129,16 @@ data class QueuedBudgetMessage(val key: Long, val message: BudgetsMessage)
 
 /** The month and currency the page shows, and what the person can switch between. */
 data class BudgetsPage(
+    /** Any account, including archived accounts whose history remains reportable. */
     val hasAccounts: Boolean = false,
+    /** New limits require an active account in this currency; archived history stays readable. */
+    val canCreateBudget: Boolean = false,
     val month: YearMonth? = null,
     /** The month "today" falls in. */
     val currentMonth: YearMonth? = null,
-    /** Currencies of the active accounts, in account order. A selector shows when there are two or more. */
+    /** Currencies of all accounts, archived included, in account order. */
     val currencies: List<String> = emptyList(),
-    /** `null` only when there are no active accounts. Everything on the page is in this currency. */
+    /** `null` only when there are no accounts. Everything on the page is in this currency. */
     val currencyCode: String? = null,
     /** Budgets of the month in [currencyCode], in category order. */
     val lines: List<BudgetLine> = emptyList(),
@@ -144,15 +147,18 @@ data class BudgetsPage(
     /** Active expense categories without a budget for the month and currency. */
     val openCategories: List<BudgetCategoryOption> = emptyList(),
 ) {
-    /** Every expense of the month in the currency, budgeted or not. */
     val isCurrentMonth: Boolean get() = month == currentMonth
 
+    /** Every expense of the month in the currency, budgeted or not. */
     val totalSpentMinor: Long get() = spending.sumOf { it.totalMinor }
 
     val totalBudgetedMinor: Long get() = lines.sumOf { it.limitMinor }
 
-    /** What is left across all budgets; negative when they are over in total. */
-    val totalRemainingMinor: Long get() = lines.sumOf { it.remainingMinor }
+    /**
+     * Budgeted minus every expense in this month and currency, including unbudgeted categories.
+     * This is the same arithmetic basis as [totalSpentMinor], so the head never mixes bases.
+     */
+    val totalRemainingMinor: Long get() = totalBudgetedMinor - totalSpentMinor
 }
 
 data class BudgetsUiState(
@@ -172,6 +178,7 @@ private data class Selection(val month: YearMonth? = null, val currencyCode: Str
 
 private data class PageContext(
     val hasAccounts: Boolean,
+    val canCreateBudget: Boolean,
     val month: YearMonth,
     val currentMonth: YearMonth,
     val currencies: List<String>,
@@ -226,15 +233,18 @@ class BudgetsViewModel @Inject constructor(
         selection,
     ) { accounts, preferences, today, selected ->
         val active = accounts.filter { !it.isArchived }
-        val currencies = active.map { it.currencyCode }.distinct()
+        // Archiving never erases history: archived currencies stay selectable for budgets/charts.
+        val currencies = accounts.map { it.currencyCode }.distinct()
         val currentMonth = YearMonth.from(today)
+        val currencyCode = selected.currencyCode?.takeIf { it in currencies }
+            ?: defaultCurrency(active.ifEmpty { accounts }, preferences.defaultCurrencyCode)
         PageContext(
-            hasAccounts = active.isNotEmpty(),
+            hasAccounts = accounts.isNotEmpty(),
+            canCreateBudget = active.any { it.currencyCode == currencyCode },
             month = selected.month ?: currentMonth,
             currentMonth = currentMonth,
             currencies = currencies,
-            currencyCode = selected.currencyCode?.takeIf { it in currencies }
-                ?: defaultCurrency(active, preferences.defaultCurrencyCode),
+            currencyCode = currencyCode,
         )
     }.distinctUntilChanged()
 
@@ -258,6 +268,7 @@ class BudgetsViewModel @Inject constructor(
     val uiState: StateFlow<BudgetsUiState> = combine(data, local) { data, local ->
         val page = buildPage(
             hasAccounts = data.context.hasAccounts,
+            canCreateBudget = data.context.canCreateBudget,
             month = data.context.month,
             currentMonth = data.context.currentMonth,
             currencies = data.context.currencies,
@@ -310,9 +321,10 @@ class BudgetsViewModel @Inject constructor(
 
     // region slip
 
-    /** Opens a blank slip for the shown month and currency. */
+    /** Opens a blank slip for the shown month and currency, if an active account exists. */
     fun startCreate() {
         val page = uiState.value.page
+        if (!page.canCreateBudget) return
         val month = page.month ?: return
         val currency = page.currencyCode ?: return
         session++
@@ -549,6 +561,7 @@ class BudgetsViewModel @Inject constructor(
          */
         internal fun buildPage(
             hasAccounts: Boolean,
+            canCreateBudget: Boolean,
             month: YearMonth,
             currentMonth: YearMonth,
             currencies: List<String>,
@@ -560,6 +573,7 @@ class BudgetsViewModel @Inject constructor(
             if (currencyCode == null) {
                 return BudgetsPage(
                     hasAccounts = hasAccounts,
+                    canCreateBudget = canCreateBudget,
                     month = month,
                     currentMonth = currentMonth,
                     currencies = currencies,
@@ -587,6 +601,7 @@ class BudgetsViewModel @Inject constructor(
             val budgetedIds = lines.map { it.categoryId }.toSet()
             return BudgetsPage(
                 hasAccounts = hasAccounts,
+                canCreateBudget = canCreateBudget,
                 month = month,
                 currentMonth = currentMonth,
                 currencies = currencies,

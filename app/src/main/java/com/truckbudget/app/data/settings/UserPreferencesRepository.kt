@@ -13,7 +13,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /** Where the app takes its light or dark appearance from. */
@@ -63,13 +62,6 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setThemeMode(themeMode: ThemeMode) {
         dataStore.edit { prefs -> prefs[Keys.THEME_MODE] = themeMode.name }
     }
-
-    /**
-     * The settings as stored right now: the first value of [userPreferences]. Suspends only for
-     * the first disk read, typically a few milliseconds, so the UI can wait for the real theme
-     * before it draws its first frame instead of starting from [ThemeMode.SYSTEM].
-     */
-    suspend fun current(): UserPreferences = userPreferences.first()
 
     /**
      * Stores [currencyCode] as the default currency. Surrounding whitespace and letter case are

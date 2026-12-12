@@ -86,7 +86,7 @@ class UserPreferencesRepositoryTest {
         ThemeMode.entries.forEach { mode ->
             repository.setThemeMode(mode)
 
-            assertEquals(mode, repository.current().themeMode)
+            assertEquals(mode, repository.userPreferences.first().themeMode)
         }
     }
 
@@ -94,7 +94,7 @@ class UserPreferencesRepositoryTest {
     fun setDefaultCurrencyCode_storesASupportedCode() = runTest {
         repository.setDefaultCurrencyCode("EUR")
 
-        val preferences = repository.current()
+        val preferences = repository.userPreferences.first()
         assertEquals("EUR", preferences.defaultCurrencyCode)
         assertEquals(ThemeMode.SYSTEM, preferences.themeMode)
         assertFalse(preferences.biometricLockEnabled)
@@ -104,7 +104,7 @@ class UserPreferencesRepositoryTest {
     fun setDefaultCurrencyCode_normalizesCaseAndWhitespace() = runTest {
         repository.setDefaultCurrencyCode(" jpy ")
 
-        assertEquals("JPY", repository.current().defaultCurrencyCode)
+        assertEquals("JPY", repository.userPreferences.first().defaultCurrencyCode)
         assertEquals("JPY", dataStore.data.first()[CURRENCY_KEY])
     }
 
@@ -118,16 +118,16 @@ class UserPreferencesRepositoryTest {
             }
         }
 
-        assertEquals("GBP", repository.current().defaultCurrencyCode)
+        assertEquals("GBP", repository.userPreferences.first().defaultCurrencyCode)
     }
 
     @Test
     fun setBiometricLockEnabled_storesTheFlagBothWays() = runTest {
         repository.setBiometricLockEnabled(true)
-        assertTrue(repository.current().biometricLockEnabled)
+        assertTrue(repository.userPreferences.first().biometricLockEnabled)
 
         repository.setBiometricLockEnabled(false)
-        assertFalse(repository.current().biometricLockEnabled)
+        assertFalse(repository.userPreferences.first().biometricLockEnabled)
     }
 
     @Test
@@ -142,24 +142,24 @@ class UserPreferencesRepositoryTest {
                 defaultCurrencyCode = "KWD",
                 biometricLockEnabled = true,
             ),
-            repository.current(),
+            repository.userPreferences.first(),
         )
     }
 
     @Test
     fun storedUnsupportedCurrency_readsAsTheDefault() = runTest {
         dataStore.edit { prefs -> prefs[CURRENCY_KEY] = "eur" }
-        assertEquals("USD", repository.current().defaultCurrencyCode)
+        assertEquals("USD", repository.userPreferences.first().defaultCurrencyCode)
 
         dataStore.edit { prefs -> prefs[CURRENCY_KEY] = "NOPE" }
-        assertEquals("USD", repository.current().defaultCurrencyCode)
+        assertEquals("USD", repository.userPreferences.first().defaultCurrencyCode)
     }
 
     @Test
     fun storedUnknownThemeName_readsAsSystem() = runTest {
         dataStore.edit { prefs -> prefs[stringPreferencesKey("theme_mode")] = "SEPIA" }
 
-        assertEquals(ThemeMode.SYSTEM, repository.current().themeMode)
+        assertEquals(ThemeMode.SYSTEM, repository.userPreferences.first().themeMode)
     }
 
     private companion object {

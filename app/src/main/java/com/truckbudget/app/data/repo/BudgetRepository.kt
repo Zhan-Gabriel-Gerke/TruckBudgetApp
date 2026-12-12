@@ -55,15 +55,8 @@ class BudgetRepository @Inject constructor(
      * @throws IllegalStateException If a non-zero id refers to no budget.
      */
     suspend fun upsert(budget: MonthlyBudget): Long = database.withTransaction {
-        require(budget.limitMinor > 0) { "Budget limit must be greater than 0" }
-        parseYearMonth(budget.yearMonth)
-        require(CurrencyCodes.isValid(budget.currencyCode)) {
-            "Unsupported currency code: ${budget.currencyCode}"
-        }
-        val category = categoryDao.getById(budget.categoryId)
-        require(category != null && category.type == CategoryType.EXPENSE) {
-            "Budget category ${budget.categoryId} is not an existing expense category"
-        }
+        validateScalars(budget)
+        val category = requireExpenseCategory(budget)
         val sameKey = budgetDao.getByKey(budget.categoryId, budget.yearMonth, budget.currencyCode)
         if (budget.id != 0L) {
             val stored = checkNotNull(budgetDao.getById(budget.id)) {
@@ -99,11 +92,7 @@ class BudgetRepository @Inject constructor(
      */
     suspend fun restoreDeleted(deleted: MonthlyBudget): Long {
         require(deleted.id != 0L) { "Only a stored budget can be restored" }
-        require(deleted.limitMinor > 0) { "Budget limit must be greater than 0" }
-        parseYearMonth(deleted.yearMonth)
-        require(CurrencyCodes.isValid(deleted.currencyCode)) {
-            "Unsupported currency code: ${deleted.currencyCode}"
-        }
+        validateScalars(deleted)
         return database.withTransaction {
             check(budgetDao.getById(deleted.id) == null) { "Budget ${deleted.id} already exists" }
             check(
@@ -111,9 +100,9 @@ class BudgetRepository @Inject constructor(
             ) {
                 "A newer budget already covers this category, month and currency"
             }
-            val category = categoryDao.getById(deleted.categoryId)
-            require(category != null && category.type == CategoryType.EXPENSE && !category.isArchived) {
-                "Budget category ${deleted.categoryId} is not an active expense category"
+            val category = requireExpenseCategory(deleted)
+            require(!category.isArchived) {
+                "Budget category ${deleted.categoryId} is archived; no budget can be restored onto it"
             }
             budgetDao.upsert(deleted.toEntity())
             deleted.id
@@ -122,6 +111,22 @@ class BudgetRepository @Inject constructor(
 
     /** @return `true` if a budget was deleted. */
     suspend fun delete(id: Long): Boolean = budgetDao.deleteById(id) > 0
+
+    private fun validateScalars(budget: MonthlyBudget) {
+        require(budget.limitMinor > 0) { "Budget limit must be greater than 0" }
+        parseYearMonth(budget.yearMonth)
+        require(CurrencyCodes.isValid(budget.currencyCode)) {
+            "Unsupported currency code: ${budget.currencyCode}"
+        }
+    }
+
+    private suspend fun requireExpenseCategory(budget: MonthlyBudget) =
+        categoryDao.getById(budget.categoryId).let { category ->
+            require(category != null && category.type == CategoryType.EXPENSE) {
+                "Budget category ${budget.categoryId} is not an existing expense category"
+            }
+            category
+        }
 
     private fun parseYearMonth(yearMonth: String): YearMonth {
         require(YEAR_MONTH.matches(yearMonth)) { "Not a YYYY-MM month: $yearMonth" }

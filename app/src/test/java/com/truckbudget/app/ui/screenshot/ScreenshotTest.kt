@@ -1,5 +1,8 @@
 package com.truckbudget.app.ui.screenshot
 
+import androidx.compose.ui.test.assertAny
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -184,6 +187,9 @@ class ScreenshotTest {
     fun budgetsNoAccounts() = budgets(SyntheticFixtures.budgetsNoAccounts, "phone-budgets-no-accounts.png")
 
     @Test
+    fun budgetsArchivedHistory() = budgets(SyntheticFixtures.budgetsArchived, "phone-budgets-archived-history.png")
+
+    @Test
     fun budgetsFontScale130() = budgets(SyntheticFixtures.budgets, "phone-budgets-font130.png", fontScale = 1.3f)
 
     @Test
@@ -193,6 +199,19 @@ class ScreenshotTest {
     @Test
     fun budgetSheetError() =
         budgets(SyntheticFixtures.budgets, "phone-budget-sheet-error.png", sheet = SyntheticFixtures.budgetSheetError)
+
+    @Test
+    fun budgetRowsKeepTheirTalkBackEditAction() {
+        composeRule.setContent {
+            PhoneFrame(TopLevelDestination.BUDGETS) {
+                BudgetsScreen(SyntheticFixtures.budgets, BudgetsActions(), rememberSnackbarHost())
+            }
+        }
+
+        composeRule.onAllNodes(hasClickAction()).assertAny(
+            hasContentDescription("Groceries, spent", substring = true),
+        )
+    }
 
     private fun settings(
         state: SettingsUiState,

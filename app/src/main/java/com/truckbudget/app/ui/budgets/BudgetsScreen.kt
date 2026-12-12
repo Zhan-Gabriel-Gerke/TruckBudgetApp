@@ -52,6 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -126,7 +127,7 @@ fun BudgetsScreen(
             }
         },
         floatingActionButton = {
-            if (!state.isLoading && page.currencyCode != null) {
+            if (!state.isLoading && page.currencyCode != null && page.canCreateBudget) {
                 InkStampFab(onClick = actions.onAddBudget, contentDescription = stringResource(R.string.budgets_add))
             }
         },
@@ -181,8 +182,11 @@ private fun BudgetsPageContent(page: BudgetsPage, month: YearMonth, currencyCode
                 item(key = "limits-empty", contentType = "empty") {
                     EmptyPage(
                         title = stringResource(R.string.budgets_empty_title, monthLabel),
-                        body = stringResource(R.string.budgets_empty_body, currencyCode),
-                        actionLabel = stringResource(R.string.budgets_add),
+                        body = stringResource(
+                            if (page.canCreateBudget) R.string.budgets_empty_body else R.string.budgets_empty_archived_body,
+                            currencyCode,
+                        ),
+                        actionLabel = if (page.canCreateBudget) stringResource(R.string.budgets_add) else null,
                         onAction = actions.onAddBudget,
                     )
                 }
@@ -419,12 +423,20 @@ private fun BudgetLineRow(line: BudgetLine, currencyCode: String, moneyWidth: Dp
         )
     }
     val red = Ledger.colors.moneyOut
+    val editLabel = stringResource(R.string.a11y_edit_budget)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .clickable(onClickLabel = stringResource(R.string.a11y_edit_budget), onClick = onClick)
-            .clearAndSetSemantics { contentDescription = spoken }
+            .clickable(onClickLabel = editLabel, onClick = onClick)
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                // clearAndSetSemantics also clears clickable's action; restore it with its label.
+                onClick(label = editLabel) {
+                    onClick()
+                    true
+                }
+            }
             .moneyColumnRule(rule, moneyWidth, layoutDirection)
             .drawBehind {
                 val y = size.height - 0.5.dp.toPx()

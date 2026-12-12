@@ -187,6 +187,7 @@ object SyntheticFixtures {
         val spentById = expenses.associate { it.categoryId to it.totalMinor }
         return BudgetsViewModel.buildPage(
             hasAccounts = true,
+            canCreateBudget = true,
             month = month,
             currentMonth = december,
             currencies = currencies,
@@ -232,6 +233,9 @@ object SyntheticFixtures {
         isLoading = false,
         page = budgetsPage(december, emptyMap(), decemberSpending.take(4), currencies = listOf("EUR")),
     )
+
+    /** The same retained reports with no active EUR account: readable, but no new-budget stamp. */
+    val budgetsArchived = budgets.copy(page = budgets.page.copy(canCreateBudget = false))
 
     val budgetsNoAccounts = BudgetsUiState(
         isLoading = false,

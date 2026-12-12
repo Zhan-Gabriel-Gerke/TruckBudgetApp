@@ -115,6 +115,8 @@ class BudgetsViewModelTest {
         val eur = accounts.insert(account("Card", "EUR"))
         transactions.insert(expense(eur, 120_00, category = GROCERIES, date = day(2026, 12, 3)))
         transactions.insert(expense(eur, 30_00, category = DINING, date = day(2026, 12, 4)))
+        // Unbudgeted spending still counts in the head's Spent and Left/Over arithmetic.
+        transactions.insert(expense(eur, 20_00, category = 3, date = day(2026, 12, 4)))
         // Another month: counts for nothing in December.
         transactions.insert(expense(eur, 999_00, category = GROCERIES, date = day(2026, 11, 30)))
         budgets.upsert(budget(GROCERIES, 100_00))
@@ -130,8 +132,8 @@ class BudgetsViewModelTest {
         assertEquals(20_00L, dining.remainingMinor)
         assertFalse(dining.isOverBudget)
         assertEquals(150_00L, state.page.totalBudgetedMinor)
-        assertEquals(150_00L, state.page.totalSpentMinor)
-        assertEquals(0L, state.page.totalRemainingMinor)
+        assertEquals(170_00L, state.page.totalSpentMinor)
+        assertEquals(-20_00L, state.page.totalRemainingMinor)
         assertTrue(state.page.spending.single { it.categoryId == GROCERIES }.isOverBudget)
         assertFalse(state.page.spending.single { it.categoryId == DINING }.isOverBudget)
     }
@@ -199,19 +201,48 @@ class BudgetsViewModelTest {
     }
 
     @Test
-    fun aSelectedCurrency_fallsBackToTheDefault_whenItsLastAccountIsArchived() = runTest {
+    fun archivingTheLastActiveAccountInASelectedCurrency_keepsItsBudgetAndChart() = runTest {
         subscribe()
         accounts.insert(account("Card", "EUR", createdAt = 1))
         val usd = accounts.insert(account("Dollars", "USD", createdAt = 2))
         preferences.setDefaultCurrencyCode("EUR")
+        transactions.insert(expense(usd, 70_00, category = GROCERIES, date = day(2026, 12, 2)))
+        budgets.upsert(budget(GROCERIES, 60_00, "USD"))
         awaitState { it.page.currencies.size == 2 }
 
         vm.selectCurrency("USD")
-        awaitState { it.page.currencyCode == "USD" }
+        awaitState { it.page.currencyCode == "USD" && it.page.lines.isNotEmpty() }
+        accounts.archive(usd)
+        // Re-select after archiving: the old implementation loses USD and cannot return to it.
+        vm.selectCurrency("EUR")
+        awaitState { it.page.currencyCode == "EUR" }
+        vm.selectCurrency("USD")
+
+        val state = awaitState { !it.page.canCreateBudget && it.page.currencyCode == "USD" }
+        assertEquals(listOf("EUR", "USD"), state.page.currencies)
+        assertEquals(70_00L, state.page.lines.single().spentMinor)
+        assertEquals(70_00L, state.page.spending.single().totalMinor)
+        vm.startCreate()
+        assertNull(vm.uiState.value.editor)
+    }
+
+    @Test
+    fun archivingEveryAccount_keepsHistoryReadable_butRefusesNewBudgets() = runTest {
+        subscribe()
+        val usd = accounts.insert(account("Dollars", "USD"))
+        transactions.insert(expense(usd, 70_00, category = GROCERIES, date = day(2026, 12, 2)))
+        budgets.upsert(budget(GROCERIES, 60_00, "USD"))
+        awaitState { it.page.lines.isNotEmpty() }
+
         accounts.archive(usd)
 
-        val state = awaitState { it.page.currencies == listOf("EUR") }
-        assertEquals("EUR", state.page.currencyCode)
+        val state = awaitState { !it.page.canCreateBudget && it.page.hasAccounts && it.page.lines.isNotEmpty() }
+        assertTrue(state.page.hasAccounts)
+        assertEquals("USD", state.page.currencyCode)
+        assertEquals(70_00L, state.page.lines.single().spentMinor)
+        assertEquals(70_00L, state.page.spending.single().totalMinor)
+        vm.startCreate()
+        assertNull(vm.uiState.value.editor)
     }
 
     @Test

@@ -1,10 +1,7 @@
 package com.truckbudget.app.ui.settings
 
-import android.content.Intent
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.biometric.BiometricManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -101,19 +98,7 @@ fun SettingsRoute(
             },
             onImportDismissed = viewModel::dismissImportConfirmation,
             onOpenBiometricSettings = {
-                val enroll = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    Intent(android.provider.Settings.ACTION_BIOMETRIC_ENROLL).putExtra(
-                        android.provider.Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
-                        BiometricManager.Authenticators.BIOMETRIC_STRONG,
-                    )
-                } else {
-                    Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)
-                }
-                runCatching { context.startActivity(enroll) }.onFailure {
-                    runCatching {
-                        context.startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS))
-                    }
-                }
+                context.findFragmentActivity()?.openBiometricSecuritySettings()
             },
         ),
         modifier = modifier,
