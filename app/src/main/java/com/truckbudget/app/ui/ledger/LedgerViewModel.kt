@@ -80,7 +80,8 @@ data class LedgerUiState(
     val undo: EntryUndo? = null,
     /** How many offers wait behind [undo]. */
     val queuedUndos: Int = 0,
-    val message: LedgerMessage? = null,
+    /** The oldest message not yet shown. */
+    val message: QueuedMessage? = null,
 ) {
     val hasAccounts: Boolean get() = accounts.isNotEmpty()
     val hasEntries: Boolean get() = days.isNotEmpty()
@@ -136,14 +137,15 @@ class LedgerViewModel @Inject constructor(
             } catch (_: IllegalArgumentException) {
                 notices.post(LedgerMessage.RestoreFailed(null))
             } catch (_: IllegalStateException) {
-                // Already back: a second tap on the same offer.
+                // The row is already there; the offer has been taken, so this was not this tap.
+                notices.post(LedgerMessage.RestoreFailed(null))
             }
         }
     }
 
-    fun consumeMessage() = notices.consumeMessage()
+    fun consumeMessage(key: Long) = notices.consumeMessage(key)
 
-    private data class Pending(val undos: List<EntryUndo>, val message: LedgerMessage?)
+    private data class Pending(val undos: List<EntryUndo>, val message: QueuedMessage?)
 
     companion object {
         internal fun buildState(

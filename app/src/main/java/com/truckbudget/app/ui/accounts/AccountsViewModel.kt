@@ -60,8 +60,11 @@ data class AccountEditorState(
     val isNew: Boolean get() = id == null
 }
 
-/** An account just archived, which the person can still bring back with one tap. */
-data class ArchiveUndo(val accountId: Long, val name: String)
+/**
+ * An account just archived, which the person can still bring back with one tap. [key] tells
+ * offers apart, even two for the same account archived, restored and archived again.
+ */
+data class ArchiveUndo(val key: Long, val accountId: Long, val name: String)
 
 /** One-off notices shown in a snackbar. */
 sealed interface AccountsMessage {
@@ -108,6 +111,7 @@ class AccountsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val local = MutableStateFlow(AccountsLocal())
+    private var nextUndoKey = 1L
 
     val uiState: StateFlow<AccountsUiState> = combine(
         accountRepository.observeActiveWithBalance(),
@@ -253,11 +257,12 @@ class AccountsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 accountRepository.archive(candidate.id)
+                val key = nextUndoKey++
                 local.update {
                     it.copy(
                         archiveCandidateId = null,
                         editor = null,
-                        undoQueue = it.undoQueue + ArchiveUndo(candidate.id, candidate.name),
+                        undoQueue = it.undoQueue + ArchiveUndo(key, candidate.id, candidate.name),
                     )
                 }
             } catch (_: IllegalStateException) {

@@ -28,13 +28,14 @@
     <string name="entry_missing">This entry no longer exists</string>
     <string name="entry_restore_failed">Could not restore the entry</string>
     <string name="entry_save_failed">Entry was not saved: %1$s</string>
-    <string name="entry_save_failed_unexpected">Entry was not saved: it may have been deleted.</string>
+    <string name="entry_save_failed_unexpected">Entry was not saved.</string>
+    <string name="entry_save_failed_gone">Entry was not saved: it no longer exists.</string>
+    <string name="entry_delete_failed">Entry was not deleted.</string>
     <string name="entry_restore_failed_account_archived">Could not restore: account archived</string>
     <string name="entry_restore_failed_category_archived">Could not restore: category archived</string>
 
     <!-- Spoken money and rows (TalkBack) -->
-    <string name="a11y_amount_negative">minus %1$s %2$s</string>
-    <string name="a11y_amount_positive">%1$s %2$s</string>
+    <string name="a11y_amount_negative">minus %1$s</string>
     <string name="a11y_entry">%1$s, %2$s, %3$s</string>
     <string name="a11y_entry_note">%1$s, %2$s, %3$s, note: %4$s</string>
     <string name="a11y_entry_transfer">Transfer of %1$s from %2$s to %3$s</string>

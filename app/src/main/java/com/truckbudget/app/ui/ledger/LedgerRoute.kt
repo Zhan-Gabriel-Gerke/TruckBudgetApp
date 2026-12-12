@@ -76,18 +76,24 @@ fun LedgerRoute(
         }
     }
 
-    LaunchedEffect(state.message) {
-        val message = state.message ?: return@LaunchedEffect
-        ledgerViewModel.consumeMessage()
+    // Keyed on the queue entry, not the message: two equal messages in a row are both shown.
+    val messageKey = state.message?.key
+    LaunchedEffect(messageKey) {
+        val queued = state.message ?: return@LaunchedEffect
+        ledgerViewModel.consumeMessage(queued.key)
         scope.launch {
-            when (message) {
+            when (val message = queued.message) {
                 is LedgerMessage.RestoreFailed ->
                     snackbarHostState.showSnackbar(resources.getString(message.reason.restoreFailedRes))
                 is LedgerMessage.SaveFailed -> snackbarHostState.showSnackbar(
                     message.reason?.let { reason ->
                         resources.getString(R.string.entry_save_failed, resources.getString(reason.messageRes))
-                    } ?: resources.getString(R.string.entry_save_failed_unexpected),
+                    } ?: resources.getString(
+                        if (message.entryGone) R.string.entry_save_failed_gone else R.string.entry_save_failed_unexpected,
+                    ),
                 )
+                LedgerMessage.DeleteFailed ->
+                    snackbarHostState.showSnackbar(resources.getString(R.string.entry_delete_failed))
             }
         }
     }

@@ -240,13 +240,54 @@ class LedgerViewModelTest {
         vm.undoDelete(offer.key)
 
         val state = vm.uiState.awaitValue { it.message != null }
-        val message = state.message as LedgerMessage.RestoreFailed
+        val message = state.message!!.message as LedgerMessage.RestoreFailed
         assertEquals(ValidationReason.CATEGORY_TYPE_MISMATCH, message.reason)
         assertEquals(R.string.entry_restore_failed, message.reason.restoreFailedRes)
         assertNull(state.undo)
         assertTrue(transactions.observeFeed().first().isEmpty())
-        vm.consumeMessage()
+        vm.consumeMessage(state.message!!.key)
         assertNull(vm.uiState.awaitValue { it.message == null }.message)
+    }
+
+    @Test
+    fun twoEqualMessages_areBothDelivered_inOrder() = runTest {
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        notices.post(LedgerMessage.DeleteFailed)
+        notices.post(LedgerMessage.DeleteFailed)
+        notices.post(LedgerMessage.RestoreFailed(null))
+
+        val delivered = mutableListOf<QueuedMessage>()
+        repeat(3) {
+            val queued = vm.uiState.awaitValue { s ->
+                val next = s.message
+                next != null && delivered.none { it.key == next.key }
+            }.message!!
+            delivered += queued
+            vm.consumeMessage(queued.key)
+        }
+
+        assertEquals(
+            listOf(LedgerMessage.DeleteFailed, LedgerMessage.DeleteFailed, LedgerMessage.RestoreFailed(null)),
+            delivered.map { it.message },
+        )
+        assertEquals(3, delivered.map { it.key }.toSet().size)
+        assertNull(vm.uiState.awaitValue { it.message == null }.message)
+    }
+
+    @Test
+    fun undoingAnEntryThatIsAlreadyBack_saysTheRestoreFailed() = runTest {
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        val eur = accounts.insert(account("Card", "EUR"))
+        val id = transactions.insert(expense(eur, 7_00, day(2026, 12, 12)))
+        // An offer for a row that is still stored: restoreDeleted refuses the duplicate id.
+        notices.offerUndo(transactions.getById(id)!!)
+        val offer = vm.uiState.awaitValue { it.undo != null }.undo!!
+
+        vm.undoDelete(offer.key)
+
+        val state = vm.uiState.awaitValue { it.message != null }
+        assertEquals(LedgerMessage.RestoreFailed(null), state.message!!.message)
+        assertEquals(1, transactions.observeFeed().first().size)
     }
 
     @Test

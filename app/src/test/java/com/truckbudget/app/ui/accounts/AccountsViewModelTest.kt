@@ -24,6 +24,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -199,8 +201,30 @@ class AccountsViewModelTest {
         assertTrue(state.active.isEmpty())
         assertEquals(id, state.archived.single().id)
         assertNull(state.editor)
-        assertEquals(ArchiveUndo(id, "Old card"), state.pendingUndo)
+        assertOffer(id, "Old card", state.pendingUndo)
         assertNull(state.message)
+    }
+
+    private fun assertOffer(accountId: Long, name: String, offer: ArchiveUndo?) {
+        assertNotNull(offer)
+        assertEquals(accountId, offer!!.accountId)
+        assertEquals(name, offer.name)
+    }
+
+    @Test
+    fun archivingTheSameAccountAgain_getsAFreshOfferKey() = runTest {
+        subscribe()
+        val id = accounts.insert(account("Old card", "EUR"))
+        archiveFromTheForm(id)
+        val first = awaitState { it.pendingUndo != null }.pendingUndo!!
+        vm.undoArchive(id)
+        awaitState { it.pendingUndo == null && it.active.isNotEmpty() }
+
+        archiveFromTheForm(id)
+
+        val second = awaitState { it.pendingUndo != null }.pendingUndo!!
+        assertEquals(id, second.accountId)
+        assertNotEquals(first.key, second.key)
     }
 
     /** Opens the form on [id], asks to archive it and confirms, as the screen does. */
@@ -224,7 +248,7 @@ class AccountsViewModelTest {
         screen.cancel()
         advanceTimeBy(10_000)
         subscribe()
-        assertEquals(ArchiveUndo(id, "Old card"), awaitState { !it.isLoading }.pendingUndo)
+        assertOffer(id, "Old card", awaitState { !it.isLoading }.pendingUndo)
 
         vm.undoArchive(id)
 
@@ -243,9 +267,9 @@ class AccountsViewModelTest {
         archiveFromTheForm(b)
 
         val first = awaitState { it.pendingUndo != null && it.queuedUndos == 1 }
-        assertEquals(ArchiveUndo(a, "Card A"), first.pendingUndo)
+        assertOffer(a, "Card A", first.pendingUndo)
         vm.undoArchive(a)
-        assertEquals(ArchiveUndo(b, "Card B"), awaitState { it.pendingUndo?.accountId == b }.pendingUndo)
+        assertOffer(b, "Card B", awaitState { it.pendingUndo?.accountId == b }.pendingUndo)
         vm.undoArchive(b)
 
         val state = awaitState { it.active.size == 2 && it.archived.isEmpty() && it.pendingUndo == null }
@@ -269,7 +293,7 @@ class AccountsViewModelTest {
         assertEquals(0, state.queuedUndos)
         // The stale offer for A is gone, so taking it does nothing.
         vm.undoArchive(a)
-        assertEquals(ArchiveUndo(b, "Card B"), awaitState { it.active.any { r -> r.id == a } }.pendingUndo)
+        assertOffer(b, "Card B", awaitState { it.active.any { r -> r.id == a } }.pendingUndo)
     }
 
     @Test

@@ -44,7 +44,8 @@ fun AccountsRoute(
     // Undo offers queue in the view model, oldest first, one snackbar at a time. Leaving the tab
     // cancels the snackbar without answering it, so the offer is shown again on return; only
     // Undo, a timeout or a swipe takes it off the queue, and then the next one shows.
-    LaunchedEffect(state.pendingUndo) {
+    // Keyed on the offer's own key, so a new offer always gets its own snackbar.
+    LaunchedEffect(state.pendingUndo?.key) {
         val pending = state.pendingUndo ?: return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
             message = resources.getString(R.string.account_archived, pending.name),

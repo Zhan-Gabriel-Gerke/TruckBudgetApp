@@ -1,8 +1,9 @@
 package com.truckbudget.app.ui.common
 
 import android.content.res.Resources
-import android.icu.text.PluralRules
+import android.icu.text.MeasureFormat
 import android.icu.util.Currency
+import android.icu.util.CurrencyAmount
 import android.icu.util.ULocale
 import com.truckbudget.app.R
 import com.truckbudget.app.domain.service.CurrencyScale
@@ -51,35 +52,31 @@ object MoneyFormat {
         BigDecimal.valueOf(minor, CurrencyScale.scaleOf(currencyCode)).toPlainString()
 
     /**
-     * The currency's spoken name for TalkBack, in the plural form CLDR picks for the number as
-     * shown. A currency with minor units is always shown with fraction digits ("1.00"), and CLDR
-     * gives such numbers the "other" form ("1.00 euros"). A currency without them is shown as a
-     * whole count, whose form the locale's rules pick ("1 yen", Polish "2 jeny", "5 jenów").
-     * Falls back to the code.
+     * The size of [minor] as TalkBack should read it, with the currency in the plural form CLDR
+     * picks for the number as written: "12.50 euros", "1.00 euros", French "1,00 euro", Polish
+     * "2 jeny" / "5 jenów". ICU's [MeasureFormat] does all of it from a [BigDecimal], visible
+     * fraction digits included, so no floating point is involved. When ICU's fraction digits for
+     * the currency differ from the app's [CurrencyScale], the written number and code are read
+     * instead, so TalkBack never reads different decimals from the screen. The sign is left to
+     * [spokenSigned]. Falls back to the written number and the code if ICU cannot name the
+     * currency.
      */
-    fun spokenCurrency(minor: Long, currencyCode: String, locale: Locale = Locale.getDefault()): String =
+    fun spokenAmount(minor: Long, currencyCode: String, locale: Locale = Locale.getDefault()): String =
         runCatching {
-            val uLocale = ULocale.forLocale(locale)
-            val pluralCount = if (CurrencyScale.scaleOf(currencyCode) > 0) {
-                PluralRules.KEYWORD_OTHER
-            } else {
-                // A plural key only, never money: API 26's PluralRules takes a double, and a
-                // whole-unit count converts exactly up to 2^53 (beyond that every locale says
-                // "other" or "many" anyway). BigDecimal keeps Long.MIN_VALUE's size intact.
-                PluralRules.forLocale(uLocale).select(BigDecimal.valueOf(minor).abs().toDouble())
-            }
-            Currency.getInstance(currencyCode)
-                .getName(uLocale, Currency.PLURAL_LONG_NAME, pluralCount, null)
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: currencyCode
+            val scale = CurrencyScale.scaleOf(currencyCode)
+            val currency = Currency.getInstance(currencyCode)
+            // ICU always reapplies its own fraction digits to a currency amount. Where they differ
+            // from the app's table (for example IQD), use the fallback below so TalkBack reads the
+            // same decimals the screen shows.
+            check(currency.defaultFractionDigits == scale)
+            val amount = BigDecimal.valueOf(minor, scale).abs()
+            MeasureFormat.getInstance(ULocale.forLocale(locale), MeasureFormat.FormatWidth.WIDE)
+                .format(CurrencyAmount(amount, currency))
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "${unsigned(minor, currencyCode, locale)} $currencyCode"
 
     /** "minus 12.50 euros" or "12.50 euros", read from the sign of [minor]. */
     fun spokenSigned(resources: Resources, minor: Long, currencyCode: String): String {
-        val number = unsigned(minor, currencyCode)
-        val currency = spokenCurrency(minor, currencyCode)
-        return if (minor < 0) {
-            resources.getString(R.string.a11y_amount_negative, number, currency)
-        } else {
-            resources.getString(R.string.a11y_amount_positive, number, currency)
-        }
+        val amount = spokenAmount(minor, currencyCode)
+        return if (minor < 0) resources.getString(R.string.a11y_amount_negative, amount) else amount
     }
 }

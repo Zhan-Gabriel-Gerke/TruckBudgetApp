@@ -47,31 +47,55 @@ class MoneyFormatTest {
     }
 
     @Test
-    fun spokenCurrency_withMinorUnits_isAlwaysTheOtherForm() {
-        // Shown as "1.00", which CLDR treats as "other": "1.00 euros".
-        assertEquals("euros", MoneyFormat.spokenCurrency(1_00, "EUR", Locale.UK).lowercase())
-        assertEquals("euros", MoneyFormat.spokenCurrency(2_00, "EUR", Locale.UK).lowercase())
-        assertEquals("euros", MoneyFormat.spokenCurrency(-12_50, "EUR", Locale.UK).lowercase())
-        val polish = Locale.forLanguageTag("pl")
-        assertEquals(
-            MoneyFormat.spokenCurrency(2_00, "PLN", polish),
-            MoneyFormat.spokenCurrency(5_00, "PLN", polish),
-        )
+    fun spokenAmount_inEnglish_followsTheWrittenFractionDigits() {
+        // "1.00" has visible fraction digits, so CLDR's English rule says "other".
+        assertEquals("1.00 euros", MoneyFormat.spokenAmount(1_00, "EUR", Locale.UK))
+        assertEquals("12.50 euros", MoneyFormat.spokenAmount(-12_50, "EUR", Locale.UK))
     }
 
     @Test
-    fun spokenCurrency_withoutMinorUnits_followsTheLocalesPluralRules() {
-        // Polish: one (1), few (2-4), many (5+); "one"/"other" alone cannot reach "few".
+    fun spokenAmount_inFrench_readsOnePointZeroZeroAsSingular() {
+        val one = MoneyFormat.spokenAmount(1_00, "EUR", Locale.FRENCH)
+        val two = MoneyFormat.spokenAmount(2_00, "EUR", Locale.FRENCH)
+        // French takes "one" for 0 <= n < 2, fraction digits or not: "1,00 euro", "2,00 euros".
+        assertTrue(one, one.startsWith("1,00"))
+        assertTrue(one, one.endsWith("euro"))
+        assertTrue(two, two.endsWith("euros"))
+    }
+
+    @Test
+    fun spokenAmount_inPolish_reachesOneFewAndMany_forWholeCounts() {
         val polish = Locale.forLanguageTag("pl")
-        val one = MoneyFormat.spokenCurrency(1, "JPY", polish)
-        val few = MoneyFormat.spokenCurrency(2, "JPY", polish)
-        val many = MoneyFormat.spokenCurrency(5, "JPY", polish)
+        fun name(minor: Long) = MoneyFormat.spokenAmount(minor, "JPY", polish).substringAfter(' ')
+        val one = name(1)
+        val few = name(2)
+        val many = name(5)
         assertEquals(3, setOf(one, few, many).size)
-        assertEquals(few, MoneyFormat.spokenCurrency(-3, "JPY", polish))
-        assertEquals(many, MoneyFormat.spokenCurrency(11, "JPY", polish))
-        // The smallest Long still gets a spoken name (ICU picks "other" that far out), not the
-        // code a failure would fall back to.
-        val huge = MoneyFormat.spokenCurrency(Long.MIN_VALUE, "JPY", polish)
-        assertTrue(huge, huge != "JPY" && huge in setOf(one, few, many, MoneyFormat.spokenCurrency(Long.MAX_VALUE, "JPY", polish)))
+        assertEquals(few, name(-3))
+        assertEquals(many, name(11))
+    }
+
+    @Test
+    fun spokenAmount_ofYen_hasNoFractionDigits() {
+        val oneYen = MoneyFormat.spokenAmount(1, "JPY", Locale.UK)
+        val manyYen = MoneyFormat.spokenAmount(4_800, "JPY", Locale.UK)
+        assertTrue(oneYen, oneYen.startsWith("1 "))
+        assertTrue(manyYen, manyYen.startsWith("4,800 "))
+        assertTrue(manyYen, manyYen.contains("yen", ignoreCase = true))
+    }
+
+    @Test
+    fun spokenAmount_usesTheAppScale_notIcuCurrencyData() {
+        // IQD has scale 3 in the app's table; ICU's own data may say 0 or 3. What is read must
+        // match what is shown.
+        val spoken = MoneyFormat.spokenAmount(12_500, "IQD", Locale.UK)
+        assertTrue(spoken, spoken.startsWith("12.500 "))
+        val kwd = MoneyFormat.spokenAmount(1_250, "KWD", Locale.UK)
+        assertTrue(kwd, kwd.startsWith("1.250 "))
+    }
+
+    @Test
+    fun spokenAmount_ofTheSmallestLong_isStillSpoken() {
+        assertEquals("92,233,720,368,547,758.08 euros", MoneyFormat.spokenAmount(Long.MIN_VALUE, "EUR", Locale.UK))
     }
 }

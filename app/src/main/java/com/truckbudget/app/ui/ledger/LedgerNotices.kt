@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.update
 /** One deleted entry that can still be written back. [key] tells offers apart. */
 data class EntryUndo(val key: Long, val transaction: Transaction)
 
+/** One queued message. [key] tells apart two equal messages, so each is shown. */
+data class QueuedMessage(val key: Long, val message: LedgerMessage)
+
 /** One-off notices from the ledger, shown in a snackbar. */
 sealed interface LedgerMessage {
     /** An undo was refused by the repository; [reason] is its verdict, if it gave one. */
@@ -19,9 +22,13 @@ sealed interface LedgerMessage {
 
     /**
      * A save finished failing after its slip had been closed, so the slip could not show it.
-     * [reason] is the repository's verdict, or `null` for an unexpected failure.
+     * [reason] is the repository's verdict, or `null` for an unexpected failure; [entryGone]
+     * says the entry being edited was deleted meanwhile.
      */
-    data class SaveFailed(val reason: ValidationReason?) : LedgerMessage
+    data class SaveFailed(val reason: ValidationReason?, val entryGone: Boolean = false) : LedgerMessage
+
+    /** A delete finished failing after its slip had been closed; the entry is still there. */
+    data object DeleteFailed : LedgerMessage
 }
 
 /**
@@ -34,13 +41,13 @@ class LedgerNotices @Inject constructor() {
 
     private val nextKey = java.util.concurrent.atomic.AtomicLong(1)
     private val undoQueue = MutableStateFlow<List<EntryUndo>>(emptyList())
-    private val messageQueue = MutableStateFlow<List<LedgerMessage>>(emptyList())
+    private val messageQueue = MutableStateFlow<List<QueuedMessage>>(emptyList())
 
     /** Pending undo offers, oldest first. */
     val undos: StateFlow<List<EntryUndo>> = undoQueue.asStateFlow()
 
     /** Messages not yet shown, oldest first. */
-    val messages: StateFlow<List<LedgerMessage>> = messageQueue.asStateFlow()
+    val messages: StateFlow<List<QueuedMessage>> = messageQueue.asStateFlow()
 
     /** Queues an undo offer for [deleted]. */
     fun offerUndo(deleted: Transaction) {
@@ -61,8 +68,11 @@ class LedgerNotices @Inject constructor() {
     /** Lets the offer [key] go; its entry stays deleted. */
     fun dismissUndo(key: Long) = undoQueue.update { queue -> queue.filterNot { it.key == key } }
 
-    fun post(message: LedgerMessage) = messageQueue.update { it + message }
+    fun post(message: LedgerMessage) {
+        val queued = QueuedMessage(nextKey.getAndIncrement(), message)
+        messageQueue.update { it + queued }
+    }
 
-    /** The oldest message has been shown. */
-    fun consumeMessage() = messageQueue.update { it.drop(1) }
+    /** The message [key] has been shown. */
+    fun consumeMessage(key: Long) = messageQueue.update { queue -> queue.filterNot { it.key == key } }
 }

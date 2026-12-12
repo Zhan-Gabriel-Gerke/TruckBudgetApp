@@ -23,6 +23,8 @@ import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -172,11 +174,25 @@ class TransactionSheetViewModel @Inject constructor(
      * A save failure for slip [token]: shown on the slip if it is still open, otherwise as a
      * ledger message, so a failed write never vanishes with a dismissed slip.
      */
-    private fun saveFailed(token: Long, reason: ValidationReason?, change: (SlipForm) -> SlipForm) {
+    private fun saveFailed(
+        token: Long,
+        reason: ValidationReason?,
+        entryGone: Boolean = false,
+        change: (SlipForm) -> SlipForm,
+    ) {
         if (token == session) {
             form.update(change)
         } else {
-            notices.post(LedgerMessage.SaveFailed(reason))
+            notices.post(LedgerMessage.SaveFailed(reason, entryGone))
+        }
+    }
+
+    /** A failed delete for slip [token]: on the slip if it is still open, else a ledger message. */
+    private fun deleteFailed(token: Long) {
+        if (token == session) {
+            form.update { it.copy(isSaving = false, unexpectedError = true) }
+        } else {
+            notices.post(LedgerMessage.DeleteFailed)
         }
     }
 
@@ -379,7 +395,7 @@ class TransactionSheetViewModel @Inject constructor(
                 saveFailed(token, error.reason) { it.copy(isSaving = false, validationError = error.reason) }
             } catch (_: IllegalStateException) {
                 // The entry was deleted while the slip was open.
-                saveFailed(token, null) { it.copy(isSaving = false, unexpectedError = true) }
+                saveFailed(token, null, entryGone = true) { it.copy(isSaving = false, unexpectedError = true) }
             } catch (_: IllegalArgumentException) {
                 saveFailed(token, null) { it.copy(isSaving = false, unexpectedError = true) }
             }
@@ -396,12 +412,20 @@ class TransactionSheetViewModel @Inject constructor(
         form.update { it.copy(isSaving = true) }
         val token = session
         viewModelScope.launch {
-            val stored = transactionRepository.getById(id)
-            if (stored != null && transactionRepository.deleteById(id)) {
+            val stored = try {
+                transactionRepository.getById(id)?.takeIf { transactionRepository.deleteById(id) }
+            } catch (_: RuntimeException) {
+                // Only this coroutine's own cancellation goes on up. Anything else, including a
+                // CancellationException from a database that was shut down, is a failed delete:
+                // nothing was deleted, or the delete cannot be confirmed.
+                currentCoroutineContext().ensureActive()
+                null
+            }
+            if (stored != null) {
                 notices.offerUndo(stored)
                 updateIfCurrent(token) { it.copy(isSaving = false, outcome = SlipOutcome.Deleted(stored)) }
             } else {
-                updateIfCurrent(token) { it.copy(isSaving = false, unexpectedError = true) }
+                deleteFailed(token)
             }
         }
     }

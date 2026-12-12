@@ -623,7 +623,7 @@ class TransactionSheetViewModelTest {
 
         assertEquals(
             listOf(LedgerMessage.SaveFailed(ValidationReason.CATEGORY_ARCHIVED)),
-            notices.messages.value,
+            notices.messages.value.map { it.message },
         )
         assertTrue(storedFeed().isEmpty())
         val state = vm.uiState.value
@@ -644,6 +644,60 @@ class TransactionSheetViewModelTest {
 
         assertEquals(ValidationReason.CATEGORY_ARCHIVED, awaitState { it.validationError != null }.validationError)
         assertTrue(notices.messages.value.isEmpty())
+    }
+
+    @Test
+    fun aDeleteThatFindsNothing_onAnOpenSlip_showsTheSlipError() = runTest {
+        subscribe()
+        val id = transactions.insert(expense(4_20))
+        vm.openEdit(id)
+        awaitState { it.editingId == id && !it.isLoading }
+        transactions.deleteById(id)
+
+        vm.delete()
+
+        val state = awaitState { it.unexpectedError }
+        assertTrue(state.isOpen)
+        assertFalse(state.isSaving)
+        assertTrue(notices.messages.value.isEmpty())
+        assertTrue(notices.undos.value.isEmpty())
+    }
+
+    @Test
+    fun aDeleteFailingAfterDismiss_becomesALedgerMessage() = runTest {
+        subscribe()
+        val id = transactions.insert(expense(4_20))
+        vm.openEdit(id)
+        awaitState { it.editingId == id && !it.isLoading }
+        transactions.deleteById(id)
+
+        vm.delete()
+        vm.dismiss()
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000) { while (notices.messages.value.isEmpty()) delay(10) }
+        }
+
+        assertEquals(listOf(LedgerMessage.DeleteFailed), notices.messages.value.map { it.message })
+        assertTrue(notices.undos.value.isEmpty())
+        assertFalse(vm.uiState.value.isOpen)
+    }
+
+    @Test
+    fun aDeleteThrowing_isCaught_andShownOnTheSlip() = runTest {
+        subscribe()
+        val id = transactions.insert(expense(4_20))
+        vm.openEdit(id)
+        awaitState { it.editingId == id && !it.isLoading }
+        // Room cancels its own scope on close, so every query now throws a CancellationException
+        // that is not the slip's: a database failure, not the slip being cancelled.
+        db.close()
+
+        vm.delete()
+
+        val state = awaitState { it.unexpectedError }
+        assertTrue(state.isOpen)
+        assertFalse(state.isSaving)
+        assertTrue(notices.undos.value.isEmpty())
     }
 
     /** Gives a dropped load or save time to land, in real time, before the state is checked. */
