@@ -42,21 +42,24 @@ class TransactionRepository @Inject constructor(
     suspend fun getById(id: Long): Transaction? = transactionDao.getById(id)?.toDomain()
 
     /**
-     * Validates and inserts [draft]. `created_at_utc` is taken from the clock unless the draft
-     * carries a non-zero value. A draft id of 0 lets the database assign one.
+     * Validates and inserts [draft]. An archived account, target account or category is rejected.
+     * `created_at_utc` is taken from the clock unless the draft carries a non-zero value. A draft
+     * id of 0 lets the database assign one.
      *
      * @return The id of the new transaction.
      * @throws InvalidTransactionException If the draft breaks a validation rule.
      */
     suspend fun insert(draft: Transaction): Long = database.withTransaction {
-        validate(draft)
+        validate(draft, existing = null)
         val createdAtUtc = if (draft.createdAtUtc != 0L) draft.createdAtUtc else clock.millis()
         transactionDao.insert(draft.copy(createdAtUtc = createdAtUtc).toEntity())
     }
 
     /**
-     * Validates [draft] and overwrites the stored transaction with the same id. The stored
-     * `created_at_utc` is always kept; the draft's value is ignored.
+     * Validates [draft] and overwrites the stored transaction with the same id. An archived
+     * reference is rejected only when it differs from the stored row's value, so an old
+     * transaction on an archived account can still be edited. The stored `created_at_utc` is
+     * always kept; the draft's value is ignored.
      *
      * @throws IllegalStateException If no transaction has the draft's id.
      * @throws InvalidTransactionException If the draft breaks a validation rule.
@@ -64,23 +67,26 @@ class TransactionRepository @Inject constructor(
     suspend fun update(draft: Transaction): Unit = database.withTransaction {
         val existing = transactionDao.getById(draft.id)
             ?: throw IllegalStateException("Transaction ${draft.id} does not exist")
-        validate(draft)
+        validate(draft, existing.toDomain())
         transactionDao.update(draft.copy(createdAtUtc = existing.createdAtUtc).toEntity())
     }
 
     /** @return `true` if a transaction was deleted. */
     suspend fun deleteById(id: Long): Boolean = transactionDao.deleteById(id) > 0
 
-    /** Loads what the validator needs. Must run inside the caller's database transaction. */
-    private suspend fun validate(draft: Transaction) {
-        val accountExists = accountDao.getById(draft.accountId) != null
-        val category = draft.categoryId?.let { categoryDao.getById(it) }?.toDomain()
-        val targetAccountExists = draft.targetAccountId?.let { accountDao.getById(it) } != null
+    /**
+     * Loads the referenced account, target account and category and runs the validator. Must run
+     * inside the caller's database transaction.
+     *
+     * @param existing The stored row on update, so that unchanged archived references pass.
+     */
+    private suspend fun validate(draft: Transaction, existing: Transaction?) {
         val result = TransactionValidator.validate(
             draft = draft,
-            accountExists = accountExists,
-            category = category,
-            targetAccountExists = targetAccountExists,
+            account = accountDao.getById(draft.accountId)?.toDomain(),
+            category = draft.categoryId?.let { categoryDao.getById(it) }?.toDomain(),
+            targetAccount = draft.targetAccountId?.let { accountDao.getById(it) }?.toDomain(),
+            existing = existing,
         )
         if (result is ValidationResult.Invalid) throw InvalidTransactionException(result.reason)
     }

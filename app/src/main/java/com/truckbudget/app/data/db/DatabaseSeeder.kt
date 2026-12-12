@@ -71,8 +71,11 @@ class DatabaseSeeder : RoomDatabase.Callback() {
             }
             connection.execSQL("RELEASE SAVEPOINT $SAVEPOINT")
         } catch (error: Throwable) {
-            connection.execSQL("ROLLBACK TO SAVEPOINT $SAVEPOINT")
-            connection.execSQL("RELEASE SAVEPOINT $SAVEPOINT")
+            // A failure while undoing must not hide the original error.
+            runCatching { connection.execSQL("ROLLBACK TO SAVEPOINT $SAVEPOINT") }
+                .exceptionOrNull()?.let(error::addSuppressed)
+            runCatching { connection.execSQL("RELEASE SAVEPOINT $SAVEPOINT") }
+                .exceptionOrNull()?.let(error::addSuppressed)
             throw error
         }
     }

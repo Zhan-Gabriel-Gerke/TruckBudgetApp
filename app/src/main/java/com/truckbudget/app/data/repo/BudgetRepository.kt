@@ -35,13 +35,20 @@ class BudgetRepository @Inject constructor(
     }
 
     /**
-     * Inserts or updates [budget]. A budget with id 0 whose category, month and currency already
-     * have a budget replaces that budget's limit instead of adding a second row.
+     * Inserts or updates [budget].
+     *
+     * - Id 0: if the category, month and currency already have a budget, that row is updated
+     *   (its id is kept); otherwise a new row is inserted.
+     * - Non-zero id: that row must exist and is updated. If another row already holds the same
+     *   category, month and currency, the call is rejected instead of breaking the unique index.
+     *
+     * No `SQLiteConstraintException` escapes, and the returned id is always that of a saved row.
      *
      * @return The id of the stored budget.
      * @throws IllegalArgumentException If the limit is not positive, the category is missing or
-     *   not an expense category, the currency is not ISO 4217, or the month is not a valid
-     *   `YYYY-MM` month.
+     *   not an expense category, the currency is not ISO 4217, the month is not a valid
+     *   `YYYY-MM` month, or a non-zero id would collide with another budget's key.
+     * @throws IllegalStateException If a non-zero id refers to no budget.
      */
     suspend fun upsert(budget: MonthlyBudget): Long = database.withTransaction {
         require(budget.limitMinor > 0) { "Budget limit must be greater than 0" }
@@ -53,13 +60,20 @@ class BudgetRepository @Inject constructor(
         require(category != null && category.type == CategoryType.EXPENSE) {
             "Budget category ${budget.categoryId} is not an existing expense category"
         }
-        val id = if (budget.id != 0L) {
+        val sameKey = budgetDao.getByKey(budget.categoryId, budget.yearMonth, budget.currencyCode)
+        if (budget.id != 0L) {
+            checkNotNull(budgetDao.getById(budget.id)) { "Budget ${budget.id} does not exist" }
+            require(sameKey == null || sameKey.id == budget.id) {
+                "Budget ${sameKey?.id} already covers this category, month and currency"
+            }
+            budgetDao.upsert(budget.toEntity())
             budget.id
+        } else if (sameKey != null) {
+            budgetDao.upsert(budget.copy(id = sameKey.id).toEntity())
+            sameKey.id
         } else {
-            budgetDao.getByKey(budget.categoryId, budget.yearMonth, budget.currencyCode)?.id ?: 0L
+            budgetDao.upsert(budget.toEntity())
         }
-        val rowId = budgetDao.upsert(budget.copy(id = id).toEntity())
-        if (id != 0L) id else rowId
     }
 
     /** @return `true` if a budget was deleted. */

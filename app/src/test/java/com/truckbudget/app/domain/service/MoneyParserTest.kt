@@ -104,6 +104,58 @@ class MoneyParserTest {
     }
 
     @Test
+    fun usd_usesTwoDecimals() {
+        assertEquals(MoneyParseResult.Parsed(12_34L), MoneyParser.parseMinor("12.34", "USD"))
+        assertEquals(MoneyParseResult.Invalid(MoneyParseError.MORE_THAN_TWO_DECIMALS), MoneyParser.parseMinor("1.234", "USD"))
+    }
+
+    @Test
+    fun jpy_hasScaleZeroAndAcceptsNoDecimals() {
+        assertEquals(0, MoneyParser.scaleOf("JPY"))
+        assertEquals(MoneyParseResult.Parsed(1_250L), MoneyParser.parseMinor("1250", "JPY"))
+        assertEquals(MoneyParseResult.Parsed(1_250L), MoneyParser.parseMinor("1250.", "JPY"))
+        assertEquals(MoneyParseResult.Parsed(-7L), MoneyParser.parseMinor("-007", "JPY"))
+        assertEquals(MoneyParseResult.Invalid(MoneyParseError.MORE_THAN_TWO_DECIMALS), MoneyParser.parseMinor("12.5", "JPY"))
+        assertEquals(MoneyParseResult.Invalid(MoneyParseError.MORE_THAN_TWO_DECIMALS), MoneyParser.parseMinor("12,0", "JPY"))
+        assertEquals(MoneyParseResult.Parsed(Long.MAX_VALUE), MoneyParser.parseMinor(Long.MAX_VALUE.toString(), "JPY"))
+        assertEquals(MoneyParseResult.Invalid(MoneyParseError.OUT_OF_RANGE), MoneyParser.parseMinor("9223372036854775808", "JPY"))
+    }
+
+    @Test
+    fun kwd_hasScaleThreeButAcceptsAtMostTwoDecimals() {
+        assertEquals(3, MoneyParser.scaleOf("KWD"))
+        assertEquals(MoneyParseResult.Parsed(12_500L), MoneyParser.parseMinor("12.5", "KWD"))
+        assertEquals(MoneyParseResult.Parsed(12_340L), MoneyParser.parseMinor("12,34", "KWD"))
+        assertEquals(MoneyParseResult.Parsed(1_000L), MoneyParser.parseMinor("1", "KWD"))
+        assertEquals(MoneyParseResult.Invalid(MoneyParseError.MORE_THAN_TWO_DECIMALS), MoneyParser.parseMinor("1.234", "KWD"))
+        assertEquals(MoneyParseResult.Invalid(MoneyParseError.OUT_OF_RANGE), MoneyParser.parseMinor("92233720368547758.07", "KWD"))
+    }
+
+    @Test
+    fun currencyWithoutFractionDigits_usesScaleTwo() {
+        // XXX ("no currency") reports -1 default fraction digits.
+        assertEquals(2, MoneyParser.scaleOf("XXX"))
+        assertEquals(MoneyParseResult.Parsed(1_50L), MoneyParser.parseMinor("1.5", "XXX"))
+        assertEquals("1.50", MoneyParser.format(150, "XXX", Locale.US))
+    }
+
+    @Test
+    fun format_usesTheSameScaleAsParsing() {
+        assertEquals("12.500", MoneyParser.format(12_500, "KWD", Locale.US))
+        assertEquals("1,250", MoneyParser.format(1_250, "JPY", Locale.US))
+        listOf("EUR" to "12.34", "JPY" to "1234", "KWD" to "12.34").forEach { (code, input) ->
+            val minor = (MoneyParser.parseMinor(input, code) as MoneyParseResult.Parsed).minor
+            val formatted = MoneyParser.format(minor, code, Locale.ROOT).replace(",", "")
+            assertEquals("$code $input", 0, java.math.BigDecimal(input).compareTo(java.math.BigDecimal(formatted)))
+        }
+    }
+
+    @Test
+    fun parse_rejectsUnknownCurrencies() {
+        assertThrows(IllegalArgumentException::class.java) { MoneyParser.parseMinor("1", "ABC") }
+    }
+
+    @Test
     fun format_rejectsUnknownCurrencies() {
         assertThrows(IllegalArgumentException::class.java) {
             MoneyParser.format(1, "ABC", Locale.US)
@@ -112,10 +164,10 @@ class MoneyParserTest {
 
     private fun assertAllCases() {
         validInputs.forEach { (input, expected) ->
-            assertEquals("input '$input'", MoneyParseResult.Parsed(expected), MoneyParser.parseMinor(input))
+            assertEquals("input '$input'", MoneyParseResult.Parsed(expected), MoneyParser.parseMinor(input, "EUR"))
         }
         invalidInputs.forEach { (input, expected) ->
-            assertEquals("input '$input'", MoneyParseResult.Invalid(expected), MoneyParser.parseMinor(input))
+            assertEquals("input '$input'", MoneyParseResult.Invalid(expected), MoneyParser.parseMinor(input, "EUR"))
         }
     }
 }

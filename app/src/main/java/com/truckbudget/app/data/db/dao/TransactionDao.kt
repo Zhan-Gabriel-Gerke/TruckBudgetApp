@@ -51,6 +51,15 @@ interface TransactionDao {
     @Query("DELETE FROM transactions WHERE id = :id")
     suspend fun deleteById(id: Long): Int
 
+    /** The number of transactions that use [accountId] as `account_id` or `target_account_id`. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM transactions
+        WHERE account_id = :accountId OR target_account_id = :accountId
+        """,
+    )
+    suspend fun countReferencingAccount(accountId: Long): Int
+
     /**
      * Expenses per category for accounts in [currencyCode] with an accounting date between
      * [startEpochDay] and [endEpochDay], both inclusive (specification section 5.2). Transfers

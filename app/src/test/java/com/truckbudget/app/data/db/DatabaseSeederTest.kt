@@ -6,11 +6,16 @@ import androidx.test.core.app.ApplicationProvider
 import com.truckbudget.app.data.db.DbTestSupport.countRows
 import com.truckbudget.app.data.repo.CategoryRepository
 import com.truckbudget.app.domain.model.CategoryType
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteStatement
 import java.io.File
+import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.fail
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -95,5 +100,99 @@ class DatabaseSeederTest {
         } finally {
             second.close()
         }
+    }
+
+    @Test
+    fun driverPath_seedsInsideASavepoint() {
+        val connection = FakeConnection(failOn = emptySet())
+
+        DatabaseSeeder().onCreate(connection.proxy)
+
+        assertEquals("SAVEPOINT seed_default_categories", connection.executed.first())
+        assertEquals("RELEASE SAVEPOINT seed_default_categories", connection.executed.last())
+        assertEquals(20, connection.executed.count { it.startsWith("INSERT INTO categories") })
+    }
+
+    @Test
+    fun driverPath_rollsBackAndRethrowsTheOriginalError() {
+        val connection = FakeConnection(failOn = setOf("INSERT"))
+
+        val error = runSeederExpectingFailure(connection)
+
+        assertEquals("INSERT failed", error.message)
+        assertEquals(0, error.suppressed.size)
+        assertTrue("ROLLBACK TO SAVEPOINT seed_default_categories" in connection.executed)
+        assertEquals("RELEASE SAVEPOINT seed_default_categories", connection.executed.last())
+    }
+
+    @Test
+    fun driverPath_failuresWhileUndoingAreSuppressedIntoTheOriginalError() {
+        val connection = FakeConnection(failOn = setOf("SELECT", "ROLLBACK", "RELEASE"))
+
+        val error = runSeederExpectingFailure(connection)
+
+        assertEquals("SELECT failed", error.message)
+        assertEquals(
+            listOf("ROLLBACK failed", "RELEASE failed"),
+            error.suppressed.map { it.message },
+        )
+    }
+
+    private fun runSeederExpectingFailure(connection: FakeConnection): Throwable {
+        try {
+            DatabaseSeeder().onCreate(connection.proxy)
+        } catch (error: IllegalStateException) {
+            assertSame(connection.firstFailure, error)
+            return error
+        }
+        fail("Expected the seeder to rethrow")
+        error("unreachable")
+    }
+
+    /**
+     * A driver connection that records every statement it steps. A statement whose SQL starts
+     * with one of [failOn] throws `IllegalStateException("<prefix> failed")` when stepped.
+     * `SELECT COUNT(*)` reports an empty table.
+     */
+    private class FakeConnection(private val failOn: Set<String>) {
+        val executed = mutableListOf<String>()
+        var firstFailure: Throwable? = null
+
+        val proxy: SQLiteConnection = proxyOf(SQLiteConnection::class.java) { name, args ->
+            when (name) {
+                "prepare" -> statement(args!![0] as String)
+                else -> null
+            }
+        }
+
+        private fun statement(sql: String): SQLiteStatement =
+            proxyOf(SQLiteStatement::class.java) { name, _ ->
+                when (name) {
+                    "step" -> {
+                        executed += sql
+                        failOn.firstOrNull { sql.startsWith(it) }?.let { prefix ->
+                            val failure = IllegalStateException("$prefix failed")
+                            if (firstFailure == null) firstFailure = failure
+                            throw failure
+                        }
+                        sql.startsWith("SELECT")
+                    }
+                    "getLong" -> 0L
+                    else -> null
+                }
+            }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun <T> proxyOf(type: Class<T>, handler: (String, Array<Any?>?) -> Any?): T =
+            Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
+                val result = handler(method.name, args)
+                when {
+                    result != null -> result
+                    method.returnType == Boolean::class.javaPrimitiveType -> false
+                    method.returnType == Int::class.javaPrimitiveType -> 0
+                    method.returnType == Long::class.javaPrimitiveType -> 0L
+                    else -> null
+                }
+            } as T
     }
 }

@@ -1,5 +1,6 @@
 package com.truckbudget.app.data.repo
 
+import androidx.room.withTransaction
 import com.truckbudget.app.data.db.AppDatabase
 import com.truckbudget.app.domain.model.Category
 import com.truckbudget.app.domain.model.CategoryType
@@ -11,7 +12,7 @@ import kotlinx.coroutines.flow.map
 /** Income and expense categories. They are archived, never deleted. */
 @Singleton
 class CategoryRepository @Inject constructor(
-    database: AppDatabase,
+    private val database: AppDatabase,
 ) {
     private val categoryDao = database.categoryDao()
 
@@ -35,15 +36,23 @@ class CategoryRepository @Inject constructor(
     }
 
     /**
-     * Overwrites the stored category with the same id, including its archived flag.
+     * Overwrites the stored category with the same id, including its archived flag. The type
+     * is immutable: transactions and budgets rely on it.
      *
-     * @throws IllegalArgumentException If the name is blank.
+     * @throws IllegalArgumentException If the name is blank or the type differs from the stored
+     *   one.
      * @throws IllegalStateException If no category has this id.
      */
     suspend fun update(category: Category) {
         validate(category)
-        check(categoryDao.update(category.toEntity()) == 1) {
-            "Category ${category.id} does not exist"
+        database.withTransaction {
+            val stored = checkNotNull(categoryDao.getById(category.id)) {
+                "Category ${category.id} does not exist"
+            }
+            require(category.type == stored.type) {
+                "Category ${category.id} is ${stored.type}; its type cannot change"
+            }
+            categoryDao.update(category.toEntity())
         }
     }
 

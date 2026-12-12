@@ -95,6 +95,48 @@ class BudgetRepositoryTest {
     }
 
     @Test
+    fun upsert_withAnIdThatDoesNotExist_throwsIllegalStateExceptionAndSavesNothing() = runTest {
+        try {
+            repo.upsert(budget().copy(id = 4242))
+            fail("Expected IllegalStateException")
+        } catch (expected: IllegalStateException) {
+            // Expected.
+        }
+        assertEquals(0L, db.countRows("monthly_budgets"))
+        assertEquals(null, db.monthlyBudgetDao().getById(4242))
+    }
+
+    @Test
+    fun upsert_withAnIdWhoseNewKeyBelongsToAnotherBudget_isRejectedWithoutAConstraintError() = runTest {
+        val groceries = repo.upsert(budget(category = 1, limit = 100_00))
+        val dining = repo.upsert(budget(category = 2, limit = 50_00))
+
+        try {
+            repo.upsert(budget(category = 1, limit = 1).copy(id = dining))
+            fail("Expected IllegalArgumentException")
+        } catch (expected: IllegalArgumentException) {
+            // Expected; an SQLiteConstraintException must not escape.
+        }
+
+        assertEquals(100_00L, db.monthlyBudgetDao().getById(groceries)!!.limitMinor)
+        assertEquals(2L, db.monthlyBudgetDao().getById(dining)!!.categoryId)
+        assertEquals(50_00L, db.monthlyBudgetDao().getById(dining)!!.limitMinor)
+        assertEquals(2L, db.countRows("monthly_budgets"))
+    }
+
+    @Test
+    fun upsert_withAnId_canMoveTheBudgetToAFreeKey() = runTest {
+        val id = repo.upsert(budget(category = 1))
+
+        assertEquals(id, repo.upsert(budget(category = 2, currency = "USD").copy(id = id)))
+
+        val stored = db.monthlyBudgetDao().getById(id)!!
+        assertEquals(2L, stored.categoryId)
+        assertEquals("USD", stored.currencyCode)
+        assertEquals(1L, db.countRows("monthly_budgets"))
+    }
+
+    @Test
     fun upsert_differentCurrencyOrMonthOrCategory_addsSeparateBudgets() = runTest {
         val base = repo.upsert(budget())
         val otherCurrency = repo.upsert(budget(currency = "USD"))

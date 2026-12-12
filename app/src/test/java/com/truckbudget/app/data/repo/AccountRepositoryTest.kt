@@ -1,6 +1,8 @@
 package com.truckbudget.app.data.repo
 
 import com.truckbudget.app.data.db.AccountBalanceQueryTest.Companion.account
+import com.truckbudget.app.data.db.AccountBalanceQueryTest.Companion.expense
+import com.truckbudget.app.data.db.AccountBalanceQueryTest.Companion.transfer
 import com.truckbudget.app.data.db.AppDatabase
 import com.truckbudget.app.data.db.DbTestSupport
 import com.truckbudget.app.data.db.DbTestSupport.countRows
@@ -79,6 +81,32 @@ class AccountRepositoryTest {
         repo.update(stored.copy(name = "Renamed", currencyCode = "USD"))
         assertEquals("Renamed", repo.getById(id)!!.name)
         assertEquals("USD", repo.getById(id)!!.currencyCode)
+    }
+
+    @Test
+    fun update_rejectsACurrencyChangeOnceTransactionsReferToTheAccount() = runTest {
+        val source = repo.insert(account("Source", "EUR"))
+        val target = repo.insert(account("Target", "EUR"))
+        val unused = repo.insert(account("Unused", "EUR"))
+        val transactions = TransactionRepository(db, DbTestSupport.fixedClock())
+        transactions.insert(expense(source, 100))
+        transactions.insert(transfer(from = source, to = target, amount = 50))
+        // Only the target side of a transfer refers to this account.
+        val targetOnly = repo.insert(account("Target only", "EUR"))
+        val other = repo.insert(account("Other", "EUR"))
+        transactions.insert(transfer(from = other, to = targetOnly, amount = 10))
+
+        listOf(source, target, targetOnly).forEach { id ->
+            val stored = repo.getById(id)!!
+            assertRejected<IllegalArgumentException> { repo.update(stored.copy(currencyCode = "USD")) }
+            assertEquals(stored, repo.getById(id))
+            // Other fields still change when the currency stays the same.
+            repo.update(stored.copy(name = "Renamed $id"))
+            assertEquals("Renamed $id", repo.getById(id)!!.name)
+        }
+
+        repo.update(repo.getById(unused)!!.copy(currencyCode = "USD"))
+        assertEquals("USD", repo.getById(unused)!!.currencyCode)
     }
 
     @Test

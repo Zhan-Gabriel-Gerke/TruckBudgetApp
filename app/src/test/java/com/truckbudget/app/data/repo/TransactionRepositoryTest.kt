@@ -31,6 +31,7 @@ class TransactionRepositoryTest {
     private lateinit var db: AppDatabase
     private lateinit var clock: MutableClock
     private lateinit var accounts: AccountRepository
+    private lateinit var categories: CategoryRepository
     private lateinit var repo: TransactionRepository
 
     private var eur = 0L
@@ -42,6 +43,7 @@ class TransactionRepositoryTest {
         db = DbTestSupport.inMemoryDatabase()
         clock = MutableClock()
         accounts = AccountRepository(db, clock)
+        categories = CategoryRepository(db)
         repo = TransactionRepository(db, clock)
         eur = accounts.insert(account("Euro card", "EUR"))
         eur2 = accounts.insert(account("Euro cash", "EUR"))
@@ -164,6 +166,47 @@ class TransactionRepositoryTest {
     }
 
     @Test
+    fun insert_rejectsSameCurrencyTransferWithADifferentTargetAmount() = assertInsertRejected(
+        transfer(from = eur, to = eur2, amount = 100, targetAmount = 101),
+        ValidationReason.TARGET_AMOUNT_CURRENCY_MISMATCH,
+    )
+
+    @Test
+    fun insert_acceptsSameCurrencyTransferWithAnEqualTargetAmount() = runTest {
+        val id = repo.insert(transfer(from = eur, to = eur2, amount = 100, targetAmount = 100))
+
+        assertEquals(100L, repo.getById(id)!!.targetAmountMinor)
+    }
+
+    @Test
+    fun insert_rejectsCrossCurrencyTransferWithoutTargetAmount() = assertInsertRejected(
+        transfer(from = eur, to = usd, amount = 100),
+        ValidationReason.MISSING_TARGET_AMOUNT,
+    )
+
+    @Test
+    fun insert_rejectsArchivedAccount() = runTest {
+        accounts.archive(eur)
+        expectInsertRejected(expense(eur, 100), ValidationReason.ACCOUNT_ARCHIVED)
+        expectInsertRejected(transfer(from = eur, to = eur2, amount = 100), ValidationReason.ACCOUNT_ARCHIVED)
+    }
+
+    @Test
+    fun insert_rejectsArchivedTargetAccount() = runTest {
+        accounts.archive(eur2)
+        expectInsertRejected(
+            transfer(from = eur, to = eur2, amount = 100),
+            ValidationReason.TARGET_ACCOUNT_ARCHIVED,
+        )
+    }
+
+    @Test
+    fun insert_rejectsArchivedCategory() = runTest {
+        categories.archive(2)
+        expectInsertRejected(expense(eur, 100, category = 2), ValidationReason.CATEGORY_ARCHIVED)
+    }
+
+    @Test
     fun everyValidationReason_isCoveredByAnInsertTest() {
         val covered = setOf(
             ValidationReason.AMOUNT_NOT_POSITIVE,
@@ -176,6 +219,11 @@ class TransactionRepositoryTest {
             ValidationReason.SAME_ACCOUNT_TRANSFER,
             ValidationReason.UNEXPECTED_TARGET_AMOUNT,
             ValidationReason.TARGET_AMOUNT_NOT_POSITIVE,
+            ValidationReason.TARGET_AMOUNT_CURRENCY_MISMATCH,
+            ValidationReason.MISSING_TARGET_AMOUNT,
+            ValidationReason.ACCOUNT_ARCHIVED,
+            ValidationReason.TARGET_ACCOUNT_ARCHIVED,
+            ValidationReason.CATEGORY_ARCHIVED,
         )
         assertEquals(ValidationReason.entries.toSet(), covered)
     }
@@ -263,6 +311,58 @@ class TransactionRepositoryTest {
     @Test
     fun update_rejectsUnknownAccountAndKeepsTheStoredRow() =
         assertUpdateRejected(ValidationReason.ACCOUNT_NOT_FOUND) { it.copy(accountId = 999) }
+
+    @Test
+    fun update_rejectsCrossCurrencyTransferWithoutTargetAmountAndKeepsTheStoredRow() =
+        assertUpdateRejected(ValidationReason.MISSING_TARGET_AMOUNT) {
+            it.copy(type = TransactionType.TRANSFER, categoryId = null, targetAccountId = usd)
+        }
+
+    @Test
+    fun update_rejectsSameCurrencyTargetAmountMismatchAndKeepsTheStoredRow() =
+        assertUpdateRejected(ValidationReason.TARGET_AMOUNT_CURRENCY_MISMATCH) {
+            it.copy(
+                type = TransactionType.TRANSFER,
+                categoryId = null,
+                targetAccountId = eur2,
+                targetAmountMinor = 1,
+            )
+        }
+
+    @Test
+    fun update_allowsEditingATransactionWhoseReferencesWereArchivedLater() = runTest {
+        val expenseId = repo.insert(expense(eur, 100, category = 2))
+        val transferId = repo.insert(transfer(from = eur, to = eur2, amount = 100))
+        accounts.archive(eur)
+        accounts.archive(eur2)
+        categories.archive(2)
+
+        repo.update(repo.getById(expenseId)!!.copy(note = "old expense"))
+        repo.update(repo.getById(transferId)!!.copy(note = "old transfer", amountMinor = 150))
+
+        assertEquals("old expense", repo.getById(expenseId)!!.note)
+        assertEquals(150L, repo.getById(transferId)!!.amountMinor)
+    }
+
+    @Test
+    fun update_rejectsMovingOntoAnArchivedAccountAndKeepsTheStoredRow() = runTest {
+        accounts.archive(eur2)
+        expectUpdateRejected(ValidationReason.ACCOUNT_ARCHIVED) { it.copy(accountId = eur2) }
+    }
+
+    @Test
+    fun update_rejectsMovingOntoAnArchivedTargetAccountAndKeepsTheStoredRow() = runTest {
+        accounts.archive(eur2)
+        expectUpdateRejected(ValidationReason.TARGET_ACCOUNT_ARCHIVED) {
+            it.copy(type = TransactionType.TRANSFER, categoryId = null, targetAccountId = eur2)
+        }
+    }
+
+    @Test
+    fun update_rejectsMovingOntoAnArchivedCategoryAndKeepsTheStoredRow() = runTest {
+        categories.archive(3)
+        expectUpdateRejected(ValidationReason.CATEGORY_ARCHIVED) { it.copy(categoryId = 3) }
+    }
 
     @Test
     fun deleteById_reportsWhetherARowWasDeleted() = runTest {
@@ -364,6 +464,10 @@ class TransactionRepositoryTest {
     // endregion
 
     private fun assertInsertRejected(draft: Transaction, reason: ValidationReason) = runTest {
+        expectInsertRejected(draft, reason)
+    }
+
+    private suspend fun expectInsertRejected(draft: Transaction, reason: ValidationReason) {
         val before = db.countRows("transactions")
         try {
             repo.insert(draft)
@@ -377,7 +481,13 @@ class TransactionRepositoryTest {
     private fun assertUpdateRejected(
         reason: ValidationReason,
         change: (Transaction) -> Transaction,
-    ) = runTest {
+    ) = runTest { expectUpdateRejected(reason, change) }
+
+    /** Inserts an expense on the active Euro card, then expects [change] to be rejected. */
+    private suspend fun expectUpdateRejected(
+        reason: ValidationReason,
+        change: (Transaction) -> Transaction,
+    ) {
         val id = repo.insert(expense(eur, 100))
         val original = repo.getById(id)!!
 

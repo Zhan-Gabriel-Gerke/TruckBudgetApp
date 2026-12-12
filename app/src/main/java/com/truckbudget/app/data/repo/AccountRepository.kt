@@ -17,6 +17,7 @@ class AccountRepository @Inject constructor(
     private val clock: Clock,
 ) {
     private val accountDao = database.accountDao()
+    private val transactionDao = database.transactionDao()
 
     /** Active accounts with their live balance, oldest first. */
     fun observeActiveWithBalance(): Flow<List<AccountWithBalance>> =
@@ -43,9 +44,11 @@ class AccountRepository @Inject constructor(
 
     /**
      * Overwrites the stored account with the same id, including its archived flag. The stored
-     * `created_at_utc` is always kept.
+     * `created_at_utc` is always kept. The currency may change only while no transaction refers
+     * to the account (as `account_id` or `target_account_id`).
      *
-     * @throws IllegalArgumentException If the name is blank or the currency is not ISO 4217.
+     * @throws IllegalArgumentException If the name is blank, the currency is not ISO 4217, or the
+     *   currency changes on an account that has transactions.
      * @throws IllegalStateException If no account has this id.
      */
     suspend fun update(account: Account) {
@@ -54,6 +57,10 @@ class AccountRepository @Inject constructor(
             val stored = checkNotNull(accountDao.getById(account.id)) {
                 "Account ${account.id} does not exist"
             }
+            require(
+                account.currencyCode == stored.currencyCode ||
+                    transactionDao.countReferencingAccount(account.id) == 0,
+            ) { "Account ${account.id} has transactions; its currency cannot change" }
             accountDao.update(account.copy(createdAtUtc = stored.createdAtUtc).toEntity())
         }
     }

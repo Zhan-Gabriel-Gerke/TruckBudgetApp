@@ -83,6 +83,37 @@ class CategoryRepositoryTest {
     }
 
     @Test
+    fun update_rejectsATypeChange() = runTest {
+        val groceries = repo.getById(1)!!
+        val salary = repo.getById(15)!!
+
+        listOf(
+            groceries.copy(type = CategoryType.INCOME),
+            salary.copy(type = CategoryType.EXPENSE, name = "Renamed"),
+        ).forEach { changed ->
+            try {
+                repo.update(changed)
+                fail("Expected IllegalArgumentException for $changed")
+            } catch (expected: IllegalArgumentException) {
+                // Expected.
+            }
+        }
+        assertEquals(groceries, repo.getById(1))
+        assertEquals(salary, repo.getById(15))
+    }
+
+    @Test
+    fun update_ofAMissingRowWithAnyType_throwsIllegalStateException() = runTest {
+        try {
+            repo.update(category("Ghost").copy(id = 999, type = CategoryType.INCOME))
+            fail("Expected IllegalStateException")
+        } catch (expected: IllegalStateException) {
+            // Expected.
+        }
+        assertEquals(null, repo.getById(999))
+    }
+
+    @Test
     fun archive_hidesFromActiveListsButKeepsTheRow() = runTest {
         repo.archive(2)
 
