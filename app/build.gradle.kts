@@ -65,6 +65,8 @@ ksp {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    // Holds the launch splash until the stored theme is read (wired in MainActivity).
+    implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
