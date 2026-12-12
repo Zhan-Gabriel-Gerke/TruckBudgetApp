@@ -58,7 +58,7 @@ object MoneyParser {
      *
      * @return [MoneyParseResult.Parsed], or [MoneyParseResult.Invalid] with the first error found;
      *   too many decimals for the currency is [MoneyParseError.TOO_MANY_DECIMALS].
-     * @throws IllegalArgumentException If [currencyCode] is not an ISO 4217 code.
+     * @throws IllegalArgumentException If [currencyCode] is not a supported currency code.
      */
     fun parseMinor(input: String, currencyCode: String): MoneyParseResult {
         val scale = CurrencyScale.scaleOf(currencyCode)
@@ -93,7 +93,7 @@ object MoneyParser {
      * grouped for the default locale. The result is the number only, without a currency symbol,
      * so the caller places the code or symbol itself.
      *
-     * @throws IllegalArgumentException If [currencyCode] is not an ISO 4217 code.
+     * @throws IllegalArgumentException If [currencyCode] is not a supported currency code.
      */
     fun format(minor: Long, currencyCode: String): String =
         format(minor, currencyCode, Locale.getDefault(Locale.Category.FORMAT))

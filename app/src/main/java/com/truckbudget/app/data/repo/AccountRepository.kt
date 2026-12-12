@@ -36,7 +36,7 @@ class AccountRepository @Inject constructor(
      *
      * @return The id of the new account.
      * @throws IllegalArgumentException If the id is not 0, the name is blank or the currency is
-     *   not ISO 4217.
+     *   not a supported currency code.
      */
     suspend fun insert(account: Account): Long {
         require(account.id == 0L) { "A new account must have id 0, not ${account.id}" }
@@ -51,7 +51,7 @@ class AccountRepository @Inject constructor(
      * [CurrencyScale], and only while no transaction refers to the account (as `account_id` or
      * `target_account_id`); otherwise stored minor amounts would change meaning.
      *
-     * @throws IllegalArgumentException If the name is blank, the currency is not ISO 4217, or the
+     * @throws IllegalArgumentException If the name is blank, the currency is not supported, or the
      *   currency changes to one with another scale or on an account that has transactions.
      * @throws IllegalStateException If no account has this id.
      */
@@ -89,7 +89,7 @@ class AccountRepository @Inject constructor(
     private fun validate(account: Account) {
         require(account.name.isNotBlank()) { "Account name must not be blank" }
         require(CurrencyCodes.isValid(account.currencyCode)) {
-            "Unknown ISO 4217 currency code: ${account.currencyCode}"
+            "Unsupported currency code: ${account.currencyCode}"
         }
     }
 }

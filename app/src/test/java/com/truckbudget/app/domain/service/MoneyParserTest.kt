@@ -143,7 +143,7 @@ class MoneyParserTest {
     }
 
     @Test
-    fun currencyWithoutFractionDigits_usesScaleTwo() {
+    fun unsupportedCurrency_isRejected() {
         // XXX ("no currency") is not supported at all.
         assertThrows(IllegalArgumentException::class.java) { MoneyParser.parseMinor("1.5", "XXX") }
     }

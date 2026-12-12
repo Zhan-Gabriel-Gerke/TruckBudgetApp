@@ -42,7 +42,7 @@ class CurrencyScaleTest {
     fun supportedCodesAreThreeUppercaseLettersAndPinnedInSize() {
         CurrencyScale.supportedCodes.forEach { assertTrue(it, Regex("^[A-Z]{3}$").matches(it)) }
         // Growing this number is fine; shrinking it would orphan stored accounts.
-        assertEquals(157, CurrencyScale.supportedCodes.size)
+        assertEquals(158, CurrencyScale.supportedCodes.size)
     }
 
     @Test

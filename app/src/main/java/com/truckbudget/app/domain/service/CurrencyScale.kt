@@ -10,9 +10,11 @@ package com.truckbudget.app.domain.service
  * `java.util.Currency` data, because the JDK and Android's ICU disagree for some currencies (for
  * example IQD, RSD and LBP) and that data can change with OS updates.
  *
- * The supported set is the active ISO 4217 national currencies with a scale of 0, 2 or 3.
- * Funds codes, precious metals, `XXX`/`XTS`, withdrawn codes and scale-4 codes (CLF, UYW) are
- * deliberately not supported.
+ * The supported set is the ISO 4217 national currencies with a scale of 0, 2 or 3 that were
+ * active, or recently superseded (ANG, BGN, ZWL), when this table was first written. Funds
+ * codes, precious metals, `XXX`/`XTS`, scale-4 codes (CLF, UYW) and codes withdrawn earlier
+ * (for example HRK, CUC, SLL) are deliberately not supported. A code that ISO withdraws after
+ * it was added here stays supported, because stored accounts may use it.
  *
  * - Scale 0: BIF, CLP, DJF, GNF, ISK, JPY, KMF, KRW, PYG, RWF, UGX, VND, VUV, XAF, XOF, XPF.
  * - Scale 3: BHD, IQD, JOD, KWD, LYD, OMR, TND.
@@ -40,7 +42,7 @@ object CurrencyScale {
         "PGK", "PHP", "PKR", "PLN", "QAR", "RON", "RSD", "RUB", "SAR", "SBD",
         "SCR", "SDG", "SEK", "SGD", "SHP", "SLE", "SOS", "SRD", "SSP", "STN",
         "SVC", "SYP", "SZL", "THB", "TJS", "TMT", "TOP", "TRY", "TTD", "TWD",
-        "TZS", "UAH", "USD", "UYU", "UZS", "VES", "WST", "XCD", "XCG", "YER",
+        "TZS", "UAH", "USD", "UYU", "UZS", "VED", "VES", "WST", "XCD", "XCG", "YER",
         "ZAR", "ZMW", "ZWG", "ZWL",
     )
 

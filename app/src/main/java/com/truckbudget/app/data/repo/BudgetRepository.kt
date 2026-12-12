@@ -49,7 +49,7 @@ class BudgetRepository @Inject constructor(
      *
      * @return The id of the stored budget.
      * @throws IllegalArgumentException If the limit is not positive, the category is missing or
-     *   not an expense category, the currency is not ISO 4217, the month is not a valid
+     *   not an expense category, the currency is not supported, the month is not a valid
      *   `YYYY-MM` month, a non-zero id would collide with another budget's key, or a new row
      *   would be created for, or an existing row moved onto, an archived category.
      * @throws IllegalStateException If a non-zero id refers to no budget.
@@ -58,7 +58,7 @@ class BudgetRepository @Inject constructor(
         require(budget.limitMinor > 0) { "Budget limit must be greater than 0" }
         parseYearMonth(budget.yearMonth)
         require(CurrencyCodes.isValid(budget.currencyCode)) {
-            "Unknown ISO 4217 currency code: ${budget.currencyCode}"
+            "Unsupported currency code: ${budget.currencyCode}"
         }
         val category = categoryDao.getById(budget.categoryId)
         require(category != null && category.type == CategoryType.EXPENSE) {
