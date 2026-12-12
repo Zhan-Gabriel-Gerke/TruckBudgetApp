@@ -6,6 +6,14 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.truckbudget.app.data.settings.ThemeMode
 import com.truckbudget.app.ui.accounts.AccountsActions
 import com.truckbudget.app.ui.accounts.AccountsScreen
+import com.truckbudget.app.ui.budgets.BudgetEditorState
+import com.truckbudget.app.ui.budgets.BudgetSlip
+import com.truckbudget.app.ui.budgets.BudgetSlipActions
+import com.truckbudget.app.ui.budgets.BudgetSlipSave
+import com.truckbudget.app.ui.budgets.BudgetsActions
+import com.truckbudget.app.ui.budgets.BudgetsScreen
+import com.truckbudget.app.ui.budgets.BudgetsUiState
+import com.truckbudget.app.ui.budgets.SpendingChart
 import com.truckbudget.app.ui.ledger.LedgerScreen
 import com.truckbudget.app.ui.ledger.LedgerUiState
 import com.truckbudget.app.ui.navigation.TopLevelDestination
@@ -120,4 +128,73 @@ class ScreenshotTest {
 
     @Test
     fun sheetInvalidAmount() = sheet(SyntheticFixtures.sheetError, "phone-sheet-error.png")
+
+    private fun budgets(
+        state: BudgetsUiState,
+        file: String,
+        themeMode: ThemeMode = ThemeMode.LIGHT,
+        fontScale: Float = 1f,
+        sheet: BudgetEditorState? = null,
+    ) {
+        composeRule.setContent {
+            PhoneFrame(
+                selected = TopLevelDestination.BUDGETS,
+                themeMode = themeMode,
+                fontScale = fontScale,
+                overlay = sheet?.let { editor ->
+                    {
+                        SlipOverlay(footer = { BudgetSlipSave(editor, onSave = {}) }) {
+                            BudgetSlip(editor, BudgetSlipActions(), autoFocusLimit = false)
+                        }
+                    }
+                },
+            ) {
+                BudgetsScreen(state = state, actions = BudgetsActions(), snackbarHostState = rememberSnackbarHost())
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile(file))
+    }
+
+    @Test
+    fun budgetsLight() = budgets(SyntheticFixtures.budgets, "phone-budgets-light.png")
+
+    @Test
+    fun budgetsDark() = budgets(SyntheticFixtures.budgets, "phone-budgets-dark.png", ThemeMode.DARK)
+
+    @Test
+    fun budgetsOverLight() = budgets(SyntheticFixtures.budgetsOver, "phone-budgets-over-light.png")
+
+    @Test
+    fun budgetsOverDark() = budgets(SyntheticFixtures.budgetsOver, "phone-budgets-over-dark.png", ThemeMode.DARK)
+
+    @Test
+    fun budgetsNoLimits() = budgets(SyntheticFixtures.budgetsNoLimits, "phone-budgets-empty-light.png")
+
+    @Test
+    fun budgetsNoLimitsDark() = budgets(SyntheticFixtures.budgetsNoLimits, "phone-budgets-empty-dark.png", ThemeMode.DARK)
+
+    @Test
+    fun budgetsNoAccounts() = budgets(SyntheticFixtures.budgetsNoAccounts, "phone-budgets-no-accounts.png")
+
+    @Test
+    fun budgetsFontScale130() = budgets(SyntheticFixtures.budgets, "phone-budgets-font130.png", fontScale = 1.3f)
+
+    @Test
+    fun budgetSheetNew() =
+        budgets(SyntheticFixtures.budgets, "phone-budget-sheet.png", sheet = SyntheticFixtures.budgetSheetNew)
+
+    @Test
+    fun budgetSheetError() =
+        budgets(SyntheticFixtures.budgets, "phone-budget-sheet-error.png", sheet = SyntheticFixtures.budgetSheetError)
+
+    /** The December chart on its own: nine categories, one over budget, the last four shared. */
+    @Test
+    fun budgetsChart() {
+        composeRule.setContent {
+            PhoneFrame(TopLevelDestination.BUDGETS) {
+                SpendingChart(SyntheticFixtures.budgets.page.spending, "EUR", "December 2026")
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile("phone-budgets-chart.png"))
+    }
 }

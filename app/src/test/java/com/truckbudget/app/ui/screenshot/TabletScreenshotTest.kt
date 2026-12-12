@@ -34,6 +34,8 @@ import com.truckbudget.app.ui.common.SlipBody
 import com.truckbudget.app.ui.transaction.TransactionSlipSave
 import com.truckbudget.app.ui.common.SlipGrip
 import com.truckbudget.app.ui.common.SlipShape
+import com.truckbudget.app.ui.budgets.BudgetsActions
+import com.truckbudget.app.ui.budgets.BudgetsScreen
 import com.truckbudget.app.ui.ledger.LedgerScreen
 import com.truckbudget.app.ui.navigation.TopLevelDestination
 import com.truckbudget.app.ui.navigation.railPageInsets
@@ -100,6 +102,26 @@ class TabletScreenshotTest {
         }
         composeRule.onRoot().captureRoboImage(reviewFile("tablet-sheet-expense.png"))
     }
+
+    @Test
+    fun budgetsLight() {
+        composeRule.setContent {
+            TabletFrame(selected = TopLevelDestination.BUDGETS) {
+                BudgetsScreen(SyntheticFixtures.budgets, BudgetsActions(), rememberSnackbarHost())
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile("tablet-budgets-light.png"))
+    }
+
+    @Test
+    fun budgetsOverDark() {
+        composeRule.setContent {
+            TabletFrame(selected = TopLevelDestination.BUDGETS, themeMode = ThemeMode.DARK) {
+                BudgetsScreen(SyntheticFixtures.budgetsOver, BudgetsActions(), rememberSnackbarHost())
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile("tablet-budgets-over-dark.png"))
+    }
 }
 
 @Composable
@@ -123,9 +145,11 @@ private fun TabletLedger() {
 @Composable
 private fun TabletFrame(
     overlay: (@Composable () -> Unit)? = null,
+    selected: TopLevelDestination = TopLevelDestination.LEDGER,
+    themeMode: ThemeMode = ThemeMode.LIGHT,
     content: @Composable () -> Unit,
 ) {
-    BudgetTrackerTheme(themeMode = ThemeMode.LIGHT, reduceMotion = true) {
+    BudgetTrackerTheme(themeMode = themeMode, reduceMotion = true) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Row(Modifier.fillMaxSize()) {
                 NavigationRail(
@@ -134,7 +158,7 @@ private fun TabletFrame(
                 ) {
                     TopLevelDestination.entries.forEach { destination ->
                         NavigationRailItem(
-                            selected = destination == TopLevelDestination.LEDGER,
+                            selected = destination == selected,
                             onClick = {},
                             icon = { Icon(destination.icon, contentDescription = null) },
                             label = { Text(stringResource(destination.labelRes), maxLines = 1) },

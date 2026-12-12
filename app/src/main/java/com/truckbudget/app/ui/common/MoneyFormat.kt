@@ -38,6 +38,21 @@ object MoneyFormat {
         return numberFormat.format(BigDecimal.valueOf(minor, scale).abs())
     }
 
+    /**
+     * The size of [minor] for a chart axis: the fraction digits only when they are not all zero,
+     * so round ticks stay short: `250`, `1,200`, `12.50`. Same grouping as [unsigned].
+     */
+    fun axis(minor: Long, currencyCode: String, locale: Locale = Locale.getDefault()): String {
+        val scale = CurrencyScale.scaleOf(currencyCode)
+        val value = BigDecimal.valueOf(minor, scale).abs()
+        val whole = value.stripTrailingZeros().scale() <= 0
+        val numberFormat = NumberFormat.getNumberInstance(locale).apply {
+            minimumFractionDigits = if (whole) 0 else scale
+            maximumFractionDigits = scale
+        }
+        return numberFormat.format(value)
+    }
+
     /** [minor] with a typographic minus when negative and no sign otherwise: `−1,234.50`. */
     fun signed(minor: Long, currencyCode: String, locale: Locale = Locale.getDefault()): String {
         val number = unsigned(minor, currencyCode, locale)

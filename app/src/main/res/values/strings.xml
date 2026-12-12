@@ -134,9 +134,61 @@
     <string name="account_restored">%1$s restored</string>
     <string name="account_save_failed">That change couldn\'t be saved. Try again.</string>
 
+    <!-- Budgets -->
+    <string name="budgets_title">Budgets</string>
+    <string name="budgets_add">Set a budget</string>
+    <string name="budgets_month_previous">Previous month</string>
+    <string name="budgets_month_next">Next month</string>
+    <string name="budgets_month_current">This month</string>
+    <string name="budgets_currency_show">Show budgets in %1$s</string>
+    <string name="budgets_head_spent">Spent</string>
+    <string name="budgets_head_budgeted">Budgeted</string>
+    <string name="budgets_head_left">Left</string>
+    <string name="budgets_head_over">Over</string>
+    <string name="budgets_section_limits">Limits</string>
+    <string name="budgets_section_spending">Spending by category</string>
+    <string name="budgets_empty_accounts_title">No accounts to budget yet</string>
+    <string name="budgets_empty_accounts_body">A budget limits what one category may take from your accounts in a month. Open an account first; its currency sets the budgets\' currency.</string>
+    <string name="budgets_empty_accounts_action">Open the first account</string>
+    <string name="budgets_empty_title">No limits for %1$s</string>
+    <string name="budgets_empty_body">Set a monthly limit on a category. Every expense in %1$s counts against it, and what is left is ruled here.</string>
+    <string name="budgets_no_spending">Nothing spent in %1$s in %2$s.</string>
+    <plurals name="budgets_chart_rest">
+        <item quantity="one">%d more</item>
+        <item quantity="other">%d more</item>
+    </plurals>
+    <string name="budget_line_left">%1$s %2$s left</string>
+    <string name="budget_line_over">Over by %1$s %2$s</string>
+    <string name="budget_line_of">of %1$s</string>
+    <string name="budget_line_archived">%1$s (archived)</string>
+    <string name="budget_editor_new">New budget</string>
+    <string name="budget_editor_edit">Edit budget</string>
+    <string name="budget_editor_period">For %1$s, expenses in %2$s</string>
+    <string name="budget_category">Category</string>
+    <string name="budget_category_missing">Choose a category.</string>
+    <string name="budget_no_categories">Every active expense category already has a budget for this month.</string>
+    <string name="budget_limit">Monthly limit in %1$s</string>
+    <string name="budget_limit_help">Spending past the limit is ruled in red.</string>
+    <string name="budget_limit_not_positive">The limit must be more than zero.</string>
+    <string name="budget_save_new">Set budget</string>
+    <string name="budget_save_edit">Save changes</string>
+    <string name="budget_delete">Delete budget</string>
+    <string name="budget_rejected">This budget couldn\'t be saved: its category may have been archived. Close the slip and choose another.</string>
+    <string name="budget_unexpected">This budget couldn\'t be saved. Close the slip and try again.</string>
+    <string name="budget_deleted">Budget for %1$s deleted</string>
+    <string name="budget_restore_failed">Could not restore the budget</string>
+    <string name="budget_save_failed">Budget was not saved.</string>
+    <string name="budget_delete_failed">Budget was not deleted.</string>
+    <string name="budget_gone">This budget no longer exists</string>
+    <string name="a11y_budgets_head">%1$s, %2$s</string>
+    <string name="a11y_budget_line">%1$s, spent %2$s of %3$s, %4$s left</string>
+    <string name="a11y_budget_line_over">%1$s, spent %2$s of %3$s, over budget by %4$s</string>
+    <string name="a11y_edit_budget">Edit budget</string>
+    <string name="a11y_chart">Spending by category, %1$s, %2$s: %3$s</string>
+    <string name="a11y_chart_item">%1$s %2$s</string>
+    <string name="a11y_chart_item_over">%1$s %2$s, over budget</string>
+
     <!-- Later pages -->
-    <string name="budgets_placeholder_head">Monthly limits</string>
-    <string name="budgets_placeholder_body">A limit per expense category and month will be ruled on this page in the next update, with what is left beside each one.</string>
     <string name="settings_placeholder_head">Preferences</string>
     <string name="settings_placeholder_body">Theme, default currency, backups and the app lock will be set on this page in the next update.</string>
 </resources>

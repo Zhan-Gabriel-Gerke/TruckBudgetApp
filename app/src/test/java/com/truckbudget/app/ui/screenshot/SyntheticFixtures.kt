@@ -3,6 +3,9 @@ package com.truckbudget.app.ui.screenshot
 import com.truckbudget.app.data.db.DefaultCategories
 import com.truckbudget.app.data.db.entity.AccountEntity
 import com.truckbudget.app.data.db.entity.AccountWithBalance
+import com.truckbudget.app.data.db.entity.BudgetWithSpent
+import com.truckbudget.app.data.db.entity.CategoryExpense
+import com.truckbudget.app.data.db.entity.MonthlyBudgetEntity
 import com.truckbudget.app.data.db.entity.TransactionEntity
 import com.truckbudget.app.data.db.entity.TransactionWithDetails
 import com.truckbudget.app.data.repo.toDomain
@@ -13,6 +16,10 @@ import com.truckbudget.app.domain.service.MoneyParseError
 import com.truckbudget.app.ui.accounts.AccountsUiState
 import com.truckbudget.app.ui.accounts.ActiveAccountRow
 import com.truckbudget.app.ui.accounts.ArchivedAccountRow
+import com.truckbudget.app.ui.budgets.BudgetEditorState
+import com.truckbudget.app.ui.budgets.BudgetsPage
+import com.truckbudget.app.ui.budgets.BudgetsUiState
+import com.truckbudget.app.ui.budgets.BudgetsViewModel
 import com.truckbudget.app.ui.ledger.LedgerUiState
 import com.truckbudget.app.ui.ledger.LedgerViewModel
 import com.truckbudget.app.ui.transaction.AccountOption
@@ -20,6 +27,7 @@ import com.truckbudget.app.ui.transaction.CategoryOption
 import com.truckbudget.app.ui.transaction.EntryMode
 import com.truckbudget.app.ui.transaction.TransactionSheetUiState
 import java.time.LocalDate
+import java.time.YearMonth
 
 /**
  * SYNTHETIC screenshot fixtures. Every account, amount and note here is invented for design
@@ -149,4 +157,90 @@ object SyntheticFixtures {
         amountError = MoneyParseError.TOO_MANY_DECIMALS,
         note = "",
     )
+
+    // region budgets
+
+    private val december = YearMonth.of(2026, 12)
+    private val categories = DefaultCategories.all.map { it.toDomain() }
+
+    private fun spent(categoryId: Long, totalMinor: Long): CategoryExpense {
+        val category = DefaultCategories.all.first { it.id == categoryId }
+        return CategoryExpense(category.id, category.name, category.iconKey, category.colorHex, totalMinor)
+    }
+
+    /** Budgets with what was spent, joined by the real [BudgetsViewModel.buildPage]. */
+    private fun budgetsPage(
+        month: YearMonth,
+        limits: Map<Long, Long>,
+        expenses: List<CategoryExpense>,
+        currencies: List<String> = listOf("EUR", "USD", "JPY"),
+    ): BudgetsPage {
+        val spentById = expenses.associate { it.categoryId to it.totalMinor }
+        return BudgetsViewModel.buildPage(
+            hasAccounts = true,
+            month = month,
+            currentMonth = december,
+            currencies = currencies,
+            currencyCode = "EUR",
+            budgets = limits.entries.mapIndexed { index, (categoryId, limit) ->
+                BudgetWithSpent(
+                    MonthlyBudgetEntity(index + 1L, categoryId, month.toString(), "EUR", limit),
+                    spentById[categoryId] ?: 0L,
+                )
+            },
+            expenses = expenses.sortedByDescending { it.totalMinor },
+            categories = categories,
+        )
+    }
+
+    private val decemberSpending = listOf(
+        spent(1, 342_80), spent(2, 138_50), spent(3, 23_20), spent(5, 150_00),
+        spent(8, 64_90), spent(6, 27_90), spent(12, 45_00), spent(11, 3_50), spent(13, 12_99),
+    )
+
+    /** December: five budgets, one over (Dining), one exactly spent (Utility bills). */
+    val budgets = BudgetsUiState(
+        isLoading = false,
+        page = budgetsPage(
+            month = december,
+            limits = mapOf(1L to 400_00L, 2L to 120_00L, 3L to 80_00L, 5L to 150_00L, 7L to 60_00L),
+            expenses = decemberSpending,
+        ),
+    )
+
+    /** November: over in total, so the head's last column reads Over in red. */
+    val budgetsOver = BudgetsUiState(
+        isLoading = false,
+        page = budgetsPage(
+            month = december.minusMonths(1),
+            limits = mapOf(1L to 400_00L, 2L to 120_00L, 9L to 300_00L),
+            expenses = listOf(spent(1, 512_40), spent(2, 161_75), spent(9, 286_00), spent(3, 41_60)),
+        ),
+    )
+
+    /** December with spending but no budgets set yet, in a single currency. */
+    val budgetsNoLimits = BudgetsUiState(
+        isLoading = false,
+        page = budgetsPage(december, emptyMap(), decemberSpending.take(4), currencies = listOf("EUR")),
+    )
+
+    val budgetsNoAccounts = BudgetsUiState(
+        isLoading = false,
+        page = BudgetsPage(hasAccounts = false, month = december, currentMonth = december),
+    )
+
+    val budgetSheetNew = BudgetEditorState(
+        month = december,
+        currencyCode = "EUR",
+        categories = budgets.page.openCategories,
+        categoryId = 8,
+        limitInput = "90",
+    )
+
+    val budgetSheetError = budgetSheetNew.copy(
+        limitInput = "12.345",
+        limitError = com.truckbudget.app.ui.budgets.LimitError.Unreadable(MoneyParseError.TOO_MANY_DECIMALS),
+    )
+
+    // endregion
 }

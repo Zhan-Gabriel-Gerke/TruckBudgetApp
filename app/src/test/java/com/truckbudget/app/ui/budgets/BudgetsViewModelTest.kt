@@ -1,0 +1,460 @@
+package com.truckbudget.app.ui.budgets
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.truckbudget.app.data.db.AccountBalanceQueryTest.Companion.account
+import com.truckbudget.app.data.db.AccountBalanceQueryTest.Companion.expense
+import com.truckbudget.app.data.db.AccountBalanceQueryTest.Companion.income
+import com.truckbudget.app.data.db.AccountBalanceQueryTest.Companion.transfer
+import com.truckbudget.app.data.db.AppDatabase
+import com.truckbudget.app.data.db.DbTestSupport
+import com.truckbudget.app.data.db.DbTestSupport.awaitValue
+import com.truckbudget.app.data.db.DbTestSupport.countRows
+import com.truckbudget.app.data.db.DbTestSupport.day
+import com.truckbudget.app.data.repo.AccountRepository
+import com.truckbudget.app.data.repo.BudgetRepository
+import com.truckbudget.app.data.repo.CategoryRepository
+import com.truckbudget.app.data.repo.TransactionRepository
+import com.truckbudget.app.data.settings.UserPreferencesRepository
+import com.truckbudget.app.domain.model.MonthlyBudget
+import com.truckbudget.app.domain.service.MoneyParseError
+import com.truckbudget.app.time.LocalDays
+import com.truckbudget.app.ui.MainDispatcherRule
+import java.io.File
+import java.time.LocalDate
+import java.time.YearMonth
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class BudgetsViewModelTest {
+
+    @get:Rule
+    val mainDispatcher = MainDispatcherRule()
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private lateinit var db: AppDatabase
+    private lateinit var dataStoreScope: CoroutineScope
+    private lateinit var preferences: UserPreferencesRepository
+    private lateinit var accounts: AccountRepository
+    private lateinit var transactions: TransactionRepository
+    private lateinit var budgets: BudgetRepository
+    private lateinit var categories: CategoryRepository
+    private lateinit var vm: BudgetsViewModel
+
+    /** "Today" as the test sets it; the production ticker moves it at local midnight. */
+    private val today = MutableStateFlow(LocalDate.of(2026, 12, 12))
+    private val december = YearMonth.of(2026, 12)
+
+    @Before
+    fun setUp() {
+        db = DbTestSupport.inMemoryDatabase()
+        val clock = DbTestSupport.fixedClock()
+        dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        preferences = UserPreferencesRepository(
+            PreferenceDataStoreFactory.create(scope = dataStoreScope) {
+                File(temporaryFolder.root, "user_preferences.preferences_pb")
+            },
+        )
+        accounts = AccountRepository(db, clock)
+        transactions = TransactionRepository(db, clock)
+        budgets = BudgetRepository(db)
+        categories = CategoryRepository(db)
+        vm = BudgetsViewModel(accounts, budgets, categories, transactions, preferences, LocalDays { today })
+    }
+
+    @After
+    fun tearDown() {
+        dataStoreScope.cancel()
+        db.close()
+    }
+
+    private fun TestScope.subscribe() {
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+    }
+
+    private suspend fun awaitState(predicate: (BudgetsUiState) -> Boolean) =
+        vm.uiState.awaitValue(predicate = { !it.isLoading && predicate(it) })
+
+    private fun budget(category: Long, limit: Long, currency: String = "EUR", month: String = "2026-12") =
+        MonthlyBudget(categoryId = category, yearMonth = month, currencyCode = currency, limitMinor = limit)
+
+    @Test
+    fun noAccounts_isTheEmptyPage_withNoCurrency() = runTest {
+        subscribe()
+
+        val state = awaitState { true }
+
+        assertFalse(state.page.hasAccounts)
+        assertNull(state.page.currencyCode)
+        assertEquals(december, state.page.month)
+    }
+
+    @Test
+    fun budgets_carryWhatWasSpent_andOverBudgetIsFlagged() = runTest {
+        subscribe()
+        val eur = accounts.insert(account("Card", "EUR"))
+        transactions.insert(expense(eur, 120_00, category = GROCERIES, date = day(2026, 12, 3)))
+        transactions.insert(expense(eur, 30_00, category = DINING, date = day(2026, 12, 4)))
+        // Another month: counts for nothing in December.
+        transactions.insert(expense(eur, 999_00, category = GROCERIES, date = day(2026, 11, 30)))
+        budgets.upsert(budget(GROCERIES, 100_00))
+        budgets.upsert(budget(DINING, 50_00))
+
+        val state = awaitState { it.page.lines.size == 2 && it.page.lines.sumOf { l -> l.spentMinor } == 150_00L }
+
+        val groceries = state.page.lines.single { it.categoryId == GROCERIES }
+        assertEquals(120_00L, groceries.spentMinor)
+        assertEquals(-20_00L, groceries.remainingMinor)
+        assertTrue(groceries.isOverBudget)
+        val dining = state.page.lines.single { it.categoryId == DINING }
+        assertEquals(20_00L, dining.remainingMinor)
+        assertFalse(dining.isOverBudget)
+        assertEquals(150_00L, state.page.totalBudgetedMinor)
+        assertEquals(150_00L, state.page.totalSpentMinor)
+        assertEquals(0L, state.page.totalRemainingMinor)
+        assertTrue(state.page.spending.single { it.categoryId == GROCERIES }.isOverBudget)
+        assertFalse(state.page.spending.single { it.categoryId == DINING }.isOverBudget)
+    }
+
+    @Test
+    fun transfersAndIncome_countNeitherAsSpent_norInTheChart() = runTest {
+        subscribe()
+        val eur = accounts.insert(account("Card", "EUR", initial = 1_000_00))
+        val eur2 = accounts.insert(account("Savings", "EUR"))
+        val usd = accounts.insert(account("Dollars", "USD"))
+        transactions.insert(expense(eur, 10_00, category = GROCERIES, date = day(2026, 12, 2)))
+        transactions.insert(transfer(eur, eur2, 300_00, date = day(2026, 12, 2)))
+        transactions.insert(transfer(eur, usd, 100_00, targetAmount = 108_00, date = day(2026, 12, 2)))
+        transactions.insert(income(eur, 2_000_00, date = day(2026, 12, 2)))
+        budgets.upsert(budget(GROCERIES, 50_00))
+        vm.selectCurrency("EUR")
+
+        val state = awaitState {
+            it.page.currencyCode == "EUR" && it.page.lines.isNotEmpty() && it.page.spending.isNotEmpty()
+        }
+
+        assertEquals(10_00L, state.page.lines.single().spentMinor)
+        assertEquals(listOf(GROCERIES), state.page.spending.map { it.categoryId })
+        assertEquals(10_00L, state.page.totalSpentMinor)
+    }
+
+    @Test
+    fun otherCurrencies_stayOutOfSpentChartAndLines() = runTest {
+        subscribe()
+        val eur = accounts.insert(account("Card", "EUR", createdAt = 1))
+        val usd = accounts.insert(account("Dollars", "USD", createdAt = 2))
+        transactions.insert(expense(eur, 10_00, category = GROCERIES, date = day(2026, 12, 2)))
+        transactions.insert(expense(usd, 70_00, category = GROCERIES, date = day(2026, 12, 2)))
+        transactions.insert(expense(usd, 5_00, category = DINING, date = day(2026, 12, 2)))
+        budgets.upsert(budget(GROCERIES, 50_00, "EUR"))
+        budgets.upsert(budget(GROCERIES, 60_00, "USD"))
+
+        // The default currency setting is USD, which an account holds.
+        val usdPage = awaitState { it.page.currencyCode == "USD" && it.page.lines.isNotEmpty() && it.page.spending.size == 2 }
+        assertEquals(listOf("EUR", "USD"), usdPage.page.currencies)
+        assertEquals(70_00L, usdPage.page.lines.single().spentMinor)
+        assertEquals(60_00L, usdPage.page.lines.single().limitMinor)
+        assertTrue(usdPage.page.lines.single().isOverBudget)
+        assertEquals(75_00L, usdPage.page.totalSpentMinor)
+
+        vm.selectCurrency("EUR")
+        val eurPage = awaitState { it.page.currencyCode == "EUR" && it.page.spending.size == 1 && it.page.lines.isNotEmpty() }
+        assertEquals(10_00L, eurPage.page.lines.single().spentMinor)
+        assertEquals(50_00L, eurPage.page.lines.single().limitMinor)
+        assertEquals(10_00L, eurPage.page.totalSpentMinor)
+    }
+
+    @Test
+    fun currency_defaultsToTheSetting_elseTheMostUsedAccountCurrency() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR", createdAt = 1))
+        accounts.insert(account("Cash", "GBP", createdAt = 2))
+        accounts.insert(account("Savings", "GBP", createdAt = 3))
+
+        // The setting (USD) is held by no account: the most used currency wins.
+        assertEquals("GBP", awaitState { it.page.currencies.size == 2 }.page.currencyCode)
+
+        preferences.setDefaultCurrencyCode("EUR")
+        assertEquals("EUR", awaitState { it.page.currencyCode == "EUR" }.page.currencyCode)
+    }
+
+    @Test
+    fun aSelectedCurrency_fallsBackToTheDefault_whenItsLastAccountIsArchived() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR", createdAt = 1))
+        val usd = accounts.insert(account("Dollars", "USD", createdAt = 2))
+        preferences.setDefaultCurrencyCode("EUR")
+        awaitState { it.page.currencies.size == 2 }
+
+        vm.selectCurrency("USD")
+        awaitState { it.page.currencyCode == "USD" }
+        accounts.archive(usd)
+
+        val state = awaitState { it.page.currencies == listOf("EUR") }
+        assertEquals("EUR", state.page.currencyCode)
+    }
+
+    @Test
+    fun monthNavigation_movesTheMonth_andBackToCurrentFollowsToday() = runTest {
+        subscribe()
+        val eur = accounts.insert(account("Card", "EUR"))
+        transactions.insert(expense(eur, 40_00, category = GROCERIES, date = day(2026, 11, 20)))
+        budgets.upsert(budget(GROCERIES, 30_00, month = "2026-11"))
+        awaitState { it.page.currencyCode == "EUR" }
+
+        vm.previousMonth()
+        val november = awaitState { it.page.month == YearMonth.of(2026, 11) && it.page.lines.isNotEmpty() }
+        assertFalse(november.page.isCurrentMonth)
+        assertEquals(40_00L, november.page.lines.single().spentMinor)
+        assertTrue(november.page.lines.single().isOverBudget)
+
+        vm.nextMonth()
+        val back = awaitState { it.page.month == december }
+        assertTrue(back.page.isCurrentMonth)
+        assertTrue(back.page.lines.isEmpty())
+
+        // Back on the current month, the page follows "today" across a month rollover.
+        today.value = LocalDate.of(2027, 1, 1)
+        val january = awaitState { it.page.month == YearMonth.of(2027, 1) }
+        assertTrue(january.page.isCurrentMonth)
+    }
+
+    @Test
+    fun aChosenOtherMonth_staysPut_whenTheMonthRollsOver() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR"))
+        awaitState { it.page.currencyCode == "EUR" }
+
+        vm.nextMonth()
+        awaitState { it.page.month == YearMonth.of(2027, 1) && !it.page.isCurrentMonth }
+        today.value = LocalDate.of(2027, 1, 1)
+        val rolled = awaitState { it.page.isCurrentMonth }
+        assertEquals(YearMonth.of(2027, 1), rolled.page.month)
+
+        vm.showCurrentMonth()
+        assertEquals(YearMonth.of(2027, 1), awaitState { it.page.isCurrentMonth }.page.month)
+    }
+
+    @Test
+    fun addBudget_offersOnlyCategoriesWithoutOne_andSaves() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR"))
+        budgets.upsert(budget(GROCERIES, 100_00))
+        awaitState { it.page.lines.size == 1 }
+
+        vm.startCreate()
+        val editor = awaitState { it.editor != null }.editor!!
+        assertEquals("EUR", editor.currencyCode)
+        assertEquals(december, editor.month)
+        assertFalse(editor.categories.any { it.id == GROCERIES })
+        assertTrue(editor.categories.any { it.id == DINING })
+        assertFalse(editor.categories.any { it.id == SALARY })
+
+        vm.onCategoryChange(DINING)
+        vm.onLimitChange("75.5")
+        vm.save()
+
+        val saved = awaitState { it.editor == null && it.page.lines.size == 2 }
+        val dining = saved.page.lines.single { it.categoryId == DINING }
+        assertEquals(75_50L, dining.limitMinor)
+    }
+
+    @Test
+    fun save_withoutCategory_orWithAnInvalidLimit_staysOnTheSlip() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR"))
+        awaitState { it.page.currencyCode == "EUR" }
+        vm.startCreate()
+        awaitState { it.editor != null }
+
+        vm.onLimitChange("12.345")
+        vm.save()
+        val invalid = awaitState { it.editor?.limitError != null }.editor!!
+        assertEquals(LimitError.Unreadable(MoneyParseError.TOO_MANY_DECIMALS), invalid.limitError)
+        assertTrue(invalid.categoryMissing)
+
+        vm.onCategoryChange(GROCERIES)
+        vm.onLimitChange("0")
+        vm.save()
+        assertEquals(LimitError.NotPositive, awaitState { it.editor?.limitError == LimitError.NotPositive }.editor!!.limitError)
+
+        vm.onLimitChange("abc")
+        vm.save()
+        awaitState { it.editor?.limitError == LimitError.Unreadable(MoneyParseError.NOT_A_NUMBER) }
+        assertEquals(0L, db.countRows("monthly_budgets"))
+    }
+
+    @Test
+    fun editBudget_changesTheLimit() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR"))
+        val id = budgets.upsert(budget(GROCERIES, 100_00))
+        awaitState { it.page.lines.size == 1 }
+
+        vm.startEdit(id)
+        val editor = awaitState { it.editor != null }.editor!!
+        assertEquals("100.00", editor.limitInput)
+        assertEquals(GROCERIES, editor.categoryId)
+        assertFalse(editor.isNew)
+
+        vm.onLimitChange("250")
+        vm.save()
+
+        val state = awaitState { it.editor == null && it.page.lines.single().limitMinor == 250_00L }
+        assertEquals(id, state.page.lines.single().id)
+    }
+
+    @Test
+    fun repositoryRejection_isShownOnTheSlip_notThrown() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR"))
+        awaitState { it.page.currencyCode == "EUR" }
+        vm.startCreate()
+        awaitState { it.editor != null }
+        vm.onCategoryChange(DINING)
+        vm.onLimitChange("40")
+        // The category is archived while the slip is open: the repository refuses a new budget.
+        categories.archive(DINING)
+
+        vm.save()
+
+        val state = awaitState { it.editor?.failure != null }
+        assertEquals(BudgetFailure.REJECTED, state.editor!!.failure)
+        assertFalse(state.editor!!.isSaving)
+        assertEquals(0L, db.countRows("monthly_budgets"))
+    }
+
+    @Test
+    fun editingABudgetDeletedElsewhere_closesTheSlip_withAMessage() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR"))
+        val id = budgets.upsert(budget(GROCERIES, 100_00))
+        awaitState { it.page.lines.size == 1 }
+        vm.startEdit(id)
+        awaitState { it.editor != null }
+        budgets.delete(id)
+
+        vm.onLimitChange("120")
+        vm.save()
+
+        val state = awaitState { it.message != null }
+        assertEquals(BudgetsMessage.BudgetGone, state.message!!.message)
+        assertNull(state.editor)
+    }
+
+    @Test
+    fun delete_offersUndo_andUndoWritesTheBudgetBack() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR"))
+        val id = budgets.upsert(budget(GROCERIES, 100_00))
+        awaitState { it.page.lines.size == 1 }
+        vm.startEdit(id)
+        awaitState { it.editor != null }
+        // An unsaved edit on the slip does not change what the undo brings back.
+        vm.onLimitChange("1")
+
+        vm.delete()
+
+        val deleted = awaitState { it.editor == null && it.page.lines.isEmpty() && it.pendingUndo != null }
+        val undo = deleted.pendingUndo!!
+        assertEquals("Groceries", undo.categoryName)
+        assertEquals(100_00L, undo.budget.limitMinor)
+
+        vm.undoDelete(undo.key)
+
+        val restored = awaitState { it.page.lines.size == 1 && it.pendingUndo == null }
+        assertEquals(100_00L, restored.page.lines.single().limitMinor)
+        assertEquals(GROCERIES, restored.page.lines.single().categoryId)
+    }
+
+    @Test
+    fun undo_refusedByTheRepository_becomesAMessage() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR"))
+        val id = budgets.upsert(budget(DINING, 100_00))
+        awaitState { it.page.lines.size == 1 }
+        vm.startEdit(id)
+        awaitState { it.editor != null }
+        vm.delete()
+        val undo = awaitState { it.pendingUndo != null }.pendingUndo!!
+        categories.archive(DINING)
+
+        vm.undoDelete(undo.key)
+
+        val state = awaitState { it.message != null }
+        assertEquals(BudgetsMessage.RestoreFailed, state.message!!.message)
+        vm.consumeMessage(state.message!!.key)
+        assertNull(awaitState { it.message == null }.message)
+        assertEquals(0L, db.countRows("monthly_budgets"))
+    }
+
+    @Test
+    fun dismissedUndo_leavesTheBudgetDeleted() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR"))
+        val id = budgets.upsert(budget(GROCERIES, 100_00))
+        awaitState { it.page.lines.size == 1 }
+        vm.startEdit(id)
+        awaitState { it.editor != null }
+        vm.delete()
+        val undo = awaitState { it.pendingUndo != null }.pendingUndo!!
+
+        vm.dismissUndo(undo.key)
+
+        assertNull(awaitState { it.pendingUndo == null }.pendingUndo)
+        assertEquals(0L, db.countRows("monthly_budgets"))
+    }
+
+    @Test
+    fun dismissingTheSlip_dropsTheEditor() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR"))
+        awaitState { it.page.currencyCode == "EUR" }
+        vm.startCreate()
+        assertNotNull(awaitState { it.editor != null }.editor)
+
+        vm.dismissEditor()
+
+        assertNull(awaitState { it.editor == null }.editor)
+    }
+
+    @Test
+    fun chartColumns_keepTheLargest_andSumTheRestInOneColumn() {
+        val spending = (1L..8L).map { CategorySpend(it, "C$it", "ic", (10 - it) * 100, isOverBudget = it == 2L) }
+
+        val columns = chartColumns(spending)
+
+        assertEquals(MAX_CHART_COLUMNS, columns.size)
+        assertEquals(listOf("C1", "C2", "C3", "C4", "C5"), columns.take(5).map { it.label })
+        assertTrue(columns[1].isOverBudget)
+        assertEquals(3, columns.last().restCount)
+        assertEquals((2L + 3L + 4L) * 100, columns.last().totalMinor)
+        assertEquals(spending.take(3).map { it.totalMinor }, chartColumns(spending.take(3)).map { it.totalMinor })
+    }
+
+    private companion object {
+        const val GROCERIES = 1L
+        const val DINING = 2L
+        const val SALARY = 15L
+    }
+}

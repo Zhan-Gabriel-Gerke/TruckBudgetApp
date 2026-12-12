@@ -44,6 +44,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.truckbudget.app.R
 import com.truckbudget.app.ui.accounts.AccountsRoute as AccountsDestination
+import com.truckbudget.app.ui.budgets.BudgetsRoute as BudgetsDestination
 import com.truckbudget.app.ui.ledger.LedgerRoute as LedgerDestination
 import com.truckbudget.app.ui.placeholder.LaterPageScreen
 import com.truckbudget.app.ui.theme.Ledger
@@ -146,10 +147,13 @@ fun AppNavHost(
                     AccountsDestination(openEditorOnStart = entry.toRoute<AccountsRoute>().openEditor)
                 }
                 composable<BudgetsRoute> {
-                    LaterPageScreen(
-                        title = stringResource(R.string.destination_budgets),
-                        head = stringResource(R.string.budgets_placeholder_head),
-                        body = stringResource(R.string.budgets_placeholder_body),
+                    BudgetsDestination(
+                        onOpenFirstAccount = {
+                            navController.navigate(AccountsRoute(openEditor = true)) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                            }
+                        },
                     )
                 }
                 composable<SettingsRoute> {
