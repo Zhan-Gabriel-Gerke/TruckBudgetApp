@@ -327,7 +327,7 @@ The build is the record. These differences from the direction contract are delib
 - **Day head rule.** The contract asks for "one rule" under a day head. The build uses the strong rule-green ink there, a step heavier in colour than the entry hairlines. The money-column rule also runs through the day head.
 - **Day net colour.** A negative day net is ledger red. A positive day net is faded ink (body-medium), not full money-in ink, so the day total stays quieter than the entries.
 - **Navigation.** The contract names the Material navigation bar. From 600dp wide the build switches to a navigation rail in the same colours.
-- **Page cap scope.** The 840dp page cap applies to the ledger and Budgets screens and their top bars. Accounts runs full width.
+- **Page cap scope.** The 840dp page cap applies to the ledger, Budgets and Settings screens and their top bars. Accounts runs full width.
 
 ### Known gaps (not rules)
 
@@ -481,6 +481,12 @@ One ruled line per expense-category limit. The left side has the category icon a
 
 ### Spending chart
 A flat category chart below the limits, not a dashboard tile: square faded-ink columns, hairline guidelines and a rule-green baseline. An over-budget category is red. At most six columns appear—the largest five and one summed “N more” column. Long labels truncate. Vico receives minor-unit `Long` values only at the drawing boundary; round axis steps and labels are calculated from `Long` values, never binary floating-point money. The whole chart has one spoken summary naming each category and amount, including over-budget status. Months without expenses use a written empty state instead of axes.
+
+### Settings rows
+Settings is one 840dp ruled page with Appearance, Security and Backup section heads. Theme uses the standard ruled tabs. The default-currency selector and the biometric turn-on/turn-off action are square outlined buttons at the row's end; explanatory copy wraps beside them at larger font scales. Backup has a short local-only explanation followed by paired Export JSON (stamp green) and Import JSON (outlined) actions. Operation results live beside their section as written notices, not transient toasts. Import confirmation is a slip-coloured dialog that explicitly names full replacement before the system file picker opens. Busy operations disable the other controls and show progress on the active action.
+
+### Locked page
+While preferences are unread or the biometric session is locked, no ledger or navigation content is composed. The locked page is a centred 560dp column on the paper or board ground: a small rule-green lock icon, headline, hairline, recovery copy and a 52dp Unlock button. Strong-biometric cancellation leaves this page in place with a manual retry. Unavailable hardware or enrolment adds an Open security settings action. The same authenticator guards both changing the preference and opening the app.
 
 ### Navigation
 The Material navigation bar (rail from 600dp) on the Low paper step, tonal elevation 0. The indicator is the tab green. The selected icon is on-tab and the selected label is `ruleStrong`. Destinations: Ledger, Accounts, Budgets, Settings.

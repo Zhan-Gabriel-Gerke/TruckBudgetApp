@@ -55,6 +55,7 @@ class StrongBiometricAuthenticator @Inject constructor(
     /**
      * Shows one strong-biometric prompt on [activity]. Results arrive on the main executor.
      * Call [availability] first to distinguish setup/hardware actions from prompt failures.
+     * The returned prompt can be cancelled by an activity owner when it moves to the background.
      */
     fun authenticate(
         activity: FragmentActivity,
@@ -62,7 +63,7 @@ class StrongBiometricAuthenticator @Inject constructor(
         subtitle: String,
         negativeButtonText: String,
         onResult: (BiometricPromptResult) -> Unit,
-    ) {
+    ): BiometricPrompt {
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 onResult(BiometricPromptResult.Success)
@@ -90,6 +91,7 @@ class StrongBiometricAuthenticator @Inject constructor(
             .setConfirmationRequired(true)
             .build()
         prompt.authenticate(promptInfo)
+        return prompt
     }
 }
 

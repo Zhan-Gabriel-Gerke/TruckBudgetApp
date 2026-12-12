@@ -221,6 +221,13 @@
     <string name="settings_biometric_security_update">A security update is required before this device can use strong biometrics.</string>
     <string name="settings_biometric_unsupported">Strong biometric authentication isn\'t available here. Check this device\'s security settings.</string>
     <string name="settings_open_security_settings">Open security settings</string>
+    <string name="app_lock_title">Budget Tracker is locked</string>
+    <string name="app_lock_body">Verify with a fingerprint, face or other strong biometric to open your ledger.</string>
+    <string name="app_lock_prompt_title">Unlock Budget Tracker</string>
+    <string name="app_lock_unlock">Unlock</string>
+    <string name="app_lock_unavailable_title">Biometric unlock is unavailable</string>
+    <string name="app_lock_unavailable_body">This app is locked with a strong biometric, but none is available. Check this device’s security settings or restore an enrolled fingerprint or face, then try again.</string>
+    <string name="app_lock_authentication_failed">Authentication didn’t finish. Your ledger is still locked; try again.</string>
 
     <string name="settings_section_backup">Backup</string>
     <string name="settings_backup_body">Keep a versioned JSON copy of every account, category, entry and budget. You choose where it goes; nothing is uploaded.</string>

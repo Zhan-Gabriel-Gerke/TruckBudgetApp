@@ -17,9 +17,13 @@ import com.truckbudget.app.ui.budgets.SpendingChart
 import com.truckbudget.app.ui.ledger.LedgerScreen
 import com.truckbudget.app.ui.ledger.LedgerUiState
 import com.truckbudget.app.ui.navigation.TopLevelDestination
+import com.truckbudget.app.ui.security.AppLockError
+import com.truckbudget.app.ui.security.AppLockScreen
+import com.truckbudget.app.ui.security.AppLockUiState
 import com.truckbudget.app.ui.settings.SettingsActions
 import com.truckbudget.app.ui.settings.SettingsScreen
 import com.truckbudget.app.ui.settings.SettingsUiState
+import com.truckbudget.app.ui.theme.BudgetTrackerTheme
 import com.truckbudget.app.ui.transaction.SlipActions
 import com.truckbudget.app.ui.transaction.TransactionSheetUiState
 import com.truckbudget.app.ui.transaction.TransactionSlip
@@ -229,6 +233,28 @@ class ScreenshotTest {
     @Test
     fun settingsImportError() =
         settings(SyntheticFixtures.settingsImportError, "phone-settings-import-error.png")
+
+    private fun appLock(error: AppLockError?, file: String, themeMode: ThemeMode = ThemeMode.LIGHT) {
+        composeRule.setContent {
+            BudgetTrackerTheme(themeMode = themeMode, reduceMotion = true) {
+                AppLockScreen(
+                    state = AppLockUiState(isReady = true, isLocked = true, error = error),
+                    onUnlock = {},
+                    onOpenSecuritySettings = {},
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile(file))
+    }
+
+    @Test
+    fun appLockLight() = appLock(null, "phone-app-lock-light.png")
+
+    @Test
+    fun appLockDark() = appLock(null, "phone-app-lock-dark.png", ThemeMode.DARK)
+
+    @Test
+    fun appLockUnavailable() = appLock(AppLockError.UNAVAILABLE, "phone-app-lock-unavailable.png")
 
     /** The December chart on its own: nine categories, one over budget, the last four shared. */
     @Test

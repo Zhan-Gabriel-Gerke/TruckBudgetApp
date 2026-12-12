@@ -39,6 +39,9 @@ import com.truckbudget.app.ui.budgets.BudgetsScreen
 import com.truckbudget.app.ui.ledger.LedgerScreen
 import com.truckbudget.app.ui.navigation.TopLevelDestination
 import com.truckbudget.app.ui.navigation.railPageInsets
+import com.truckbudget.app.ui.security.AppLockError
+import com.truckbudget.app.ui.security.AppLockScreen
+import com.truckbudget.app.ui.security.AppLockUiState
 import com.truckbudget.app.ui.settings.SettingsActions
 import com.truckbudget.app.ui.settings.SettingsScreen
 import com.truckbudget.app.ui.theme.BudgetTrackerTheme
@@ -143,6 +146,20 @@ class TabletScreenshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage(reviewFile("tablet-settings-dark.png"))
+    }
+
+    @Test
+    fun appLockDark() {
+        composeRule.setContent {
+            BudgetTrackerTheme(themeMode = ThemeMode.DARK, reduceMotion = true) {
+                AppLockScreen(
+                    state = AppLockUiState(isReady = true, isLocked = true, error = AppLockError.UNAVAILABLE),
+                    onUnlock = {},
+                    onOpenSecuritySettings = {},
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile("tablet-app-lock-dark.png"))
     }
 }
 
