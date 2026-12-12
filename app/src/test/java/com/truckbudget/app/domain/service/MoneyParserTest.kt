@@ -144,10 +144,8 @@ class MoneyParserTest {
 
     @Test
     fun currencyWithoutFractionDigits_usesScaleTwo() {
-        // XXX ("no currency") reports -1 default fraction digits.
-        assertEquals(2, CurrencyScale.scaleOf("XXX"))
-        assertEquals(MoneyParseResult.Parsed(1_50L), MoneyParser.parseMinor("1.5", "XXX"))
-        assertEquals("1.50", MoneyParser.format(150, "XXX", Locale.US))
+        // XXX ("no currency") is not supported at all.
+        assertThrows(IllegalArgumentException::class.java) { MoneyParser.parseMinor("1.5", "XXX") }
     }
 
     @Test

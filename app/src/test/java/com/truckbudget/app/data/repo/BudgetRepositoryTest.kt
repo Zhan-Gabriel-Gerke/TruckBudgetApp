@@ -144,6 +144,20 @@ class BudgetRepositoryTest {
     }
 
     @Test
+    fun upsert_rejectsMovingAnExistingBudgetOntoAnArchivedCategory() = runTest {
+        val id = repo.upsert(budget(category = 3))
+        CategoryRepository(db).archive(2)
+
+        try {
+            repo.upsert(budget(category = 2).copy(id = id))
+            fail("Expected IllegalArgumentException")
+        } catch (expected: IllegalArgumentException) {
+            // Expected.
+        }
+        assertEquals(3L, db.monthlyBudgetDao().getById(id)!!.categoryId)
+    }
+
+    @Test
     fun upsert_stillUpdatesAnExistingBudgetWhoseCategoryWasArchived() = runTest {
         val id = repo.upsert(budget(category = 2, limit = 100_00))
         CategoryRepository(db).archive(2)

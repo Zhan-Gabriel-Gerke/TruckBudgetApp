@@ -1,50 +1,64 @@
 package com.truckbudget.app.domain.service
 
-import java.util.Currency
-
 /**
- * The app's own number of minor-unit digits per currency: `amount_minor` of an account in that
- * currency counts units of `10^-scale`.
+ * The currencies the app supports and their number of minor-unit digits: `amount_minor` of an
+ * account in that currency counts units of `10^-scale`.
  *
  * **This table is a persisted-data contract.** Stored amounts are interpreted with it, so the
- * scale of a code must never change once released; only new codes may be added. It is fixed
- * here on purpose instead of reading `Currency.defaultFractionDigits`, because the JDK and ICU
- * disagree for some currencies (for example IQD, RSD and LBP) and that data can change with OS
- * updates.
+ * scale of a code must never change once released and a code must never be removed; only new
+ * codes may be added. It is owned by the app on purpose and never reads the platform's
+ * `java.util.Currency` data, because the JDK and Android's ICU disagree for some currencies (for
+ * example IQD, RSD and LBP) and that data can change with OS updates.
  *
- * - Scale 0: JPY, KRW, VND, CLP, ISK, PYG, UGX, XAF, XOF, KMF, GNF, RWF, DJF, VUV, XPF, BIF.
- * - Scale 3: BHD, KWD, OMR, JOD, TND, LYD, IQD.
- * - Every other valid ISO 4217 code: scale 2.
+ * The supported set is the active ISO 4217 national currencies with a scale of 0, 2 or 3.
+ * Funds codes, precious metals, `XXX`/`XTS`, withdrawn codes and scale-4 codes (CLF, UYW) are
+ * deliberately not supported.
+ *
+ * - Scale 0: BIF, CLP, DJF, GNF, ISK, JPY, KMF, KRW, PYG, RWF, UGX, VND, VUV, XAF, XOF, XPF.
+ * - Scale 3: BHD, IQD, JOD, KWD, LYD, OMR, TND.
+ * - Every other supported code: scale 2.
  */
 object CurrencyScale {
 
     private val SCALE_0: Set<String> = setOf(
-        "JPY", "KRW", "VND", "CLP", "ISK", "PYG", "UGX", "XAF",
-        "XOF", "KMF", "GNF", "RWF", "DJF", "VUV", "XPF", "BIF",
+        "BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW",
+        "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF",
     )
 
-    private val SCALE_3: Set<String> = setOf("BHD", "KWD", "OMR", "JOD", "TND", "LYD", "IQD")
+    private val SCALE_3: Set<String> = setOf("BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND")
 
-    private const val DEFAULT_SCALE = 2
+    private val SCALE_2: Set<String> = setOf(
+        "AED", "AFN", "ALL", "AMD", "ANG", "AOA", "ARS", "AUD", "AWG", "AZN",
+        "BAM", "BBD", "BDT", "BGN", "BMD", "BND", "BOB", "BRL", "BSD", "BTN",
+        "BWP", "BYN", "BZD", "CAD", "CDF", "CHF", "CNY", "COP", "CRC", "CUP",
+        "CVE", "CZK", "DKK", "DOP", "DZD", "EGP", "ERN", "ETB", "EUR", "FJD",
+        "FKP", "GBP", "GEL", "GHS", "GIP", "GMD", "GTQ", "GYD", "HKD", "HNL",
+        "HTG", "HUF", "IDR", "ILS", "INR", "IRR", "JMD", "KES", "KGS", "KHR",
+        "KPW", "KYD", "KZT", "LAK", "LBP", "LKR", "LRD", "LSL", "MAD", "MDL",
+        "MGA", "MKD", "MMK", "MNT", "MOP", "MRU", "MUR", "MVR", "MWK", "MXN",
+        "MYR", "MZN", "NAD", "NGN", "NIO", "NOK", "NPR", "NZD", "PAB", "PEN",
+        "PGK", "PHP", "PKR", "PLN", "QAR", "RON", "RSD", "RUB", "SAR", "SBD",
+        "SCR", "SDG", "SEK", "SGD", "SHP", "SLE", "SOS", "SRD", "SSP", "STN",
+        "SVC", "SYP", "SZL", "THB", "TJS", "TMT", "TOP", "TRY", "TTD", "TWD",
+        "TZS", "UAH", "USD", "UYU", "UZS", "VES", "WST", "XCD", "XCG", "YER",
+        "ZAR", "ZMW", "ZWG", "ZWL",
+    )
 
-    private val available: Set<String> by lazy {
-        Currency.getAvailableCurrencies().mapTo(HashSet()) { it.currencyCode }
-    }
+    /** Every supported code, for pickers. */
+    val supportedCodes: Set<String> = SCALE_0 + SCALE_2 + SCALE_3
 
-    /** Whether [code] is exactly an available ISO 4217 code, for example `EUR` (not `eur`). */
-    fun isValid(code: String): Boolean = code in available
+    /** Whether [code] is exactly a supported ISO 4217 code, for example `EUR` (not `eur`). */
+    fun isValid(code: String): Boolean = code in supportedCodes
 
     /**
      * The scale of [code]: 0, 2 or 3 as listed in the class documentation.
      *
-     * @throws IllegalArgumentException If [code] is not a valid ISO 4217 code.
+     * @throws IllegalArgumentException If [code] is not a supported code.
      */
-    fun scaleOf(code: String): Int {
-        require(isValid(code)) { "Unknown ISO 4217 currency code: $code" }
-        return when (code) {
-            in SCALE_0 -> 0
-            in SCALE_3 -> 3
-            else -> DEFAULT_SCALE
-        }
+    fun scaleOf(code: String): Int = when (code) {
+        in SCALE_0 -> 0
+        in SCALE_3 -> 3
+        in SCALE_2 -> 2
+        else -> throw IllegalArgumentException("Unsupported ISO 4217 currency code: $code")
     }
 }

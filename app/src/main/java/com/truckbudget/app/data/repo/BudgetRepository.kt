@@ -42,7 +42,8 @@ class BudgetRepository @Inject constructor(
      *   not archived.
      * - Non-zero id: that row must exist and is updated. If another row already holds the same
      *   category, month and currency, the call is rejected instead of breaking the unique index.
-     * - Updating an existing row is allowed even when its category is archived.
+     * - Updating an existing row is allowed even when its category is archived, as long as the
+     *   category does not change; moving a budget onto an archived category is rejected.
      *
      * No `SQLiteConstraintException` escapes, and the returned id is always that of a saved row.
      *
@@ -50,7 +51,7 @@ class BudgetRepository @Inject constructor(
      * @throws IllegalArgumentException If the limit is not positive, the category is missing or
      *   not an expense category, the currency is not ISO 4217, the month is not a valid
      *   `YYYY-MM` month, a non-zero id would collide with another budget's key, or a new row
-     *   would be created for an archived category.
+     *   would be created for, or an existing row moved onto, an archived category.
      * @throws IllegalStateException If a non-zero id refers to no budget.
      */
     suspend fun upsert(budget: MonthlyBudget): Long = database.withTransaction {
@@ -65,7 +66,12 @@ class BudgetRepository @Inject constructor(
         }
         val sameKey = budgetDao.getByKey(budget.categoryId, budget.yearMonth, budget.currencyCode)
         if (budget.id != 0L) {
-            checkNotNull(budgetDao.getById(budget.id)) { "Budget ${budget.id} does not exist" }
+            val stored = checkNotNull(budgetDao.getById(budget.id)) {
+                "Budget ${budget.id} does not exist"
+            }
+            require(!category.isArchived || stored.categoryId == budget.categoryId) {
+                "Budget category ${budget.categoryId} is archived; no budget can be moved onto it"
+            }
             require(sameKey == null || sameKey.id == budget.id) {
                 "Budget ${sameKey?.id} already covers this category, month and currency"
             }
