@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Budget Tracker</string>
+
+    <string name="destination_accounts">Accounts</string>
+    <string name="destination_feed">Feed</string>
+    <string name="destination_budgets">Budgets</string>
+    <string name="destination_settings">Settings</string>
+</resources>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher foreground. 108dp canvas; all drawing stays inside the central
+     66dp safe zone that launchers may mask. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Card outline -->
+    <path
+        android:fillColor="#D8F3DC"
+        android:pathData="M40,34 L68,34 A8,8 0 0 1 76,42 L76,66 A8,8 0 0 1 68,74 L40,74 A8,8 0 0 1 32,66 L32,42 A8,8 0 0 1 40,34 Z" />
+
+    <!-- Budget bars, cut into the card -->
+    <path
+        android:fillColor="#1B4332"
+        android:pathData="M39,50 L46,50 L46,67 L39,67 Z" />
+    <path
+        android:fillColor="#1B4332"
+        android:pathData="M50,43 L57,43 L57,67 L50,67 Z" />
+    <path
+        android:fillColor="#1B4332"
+        android:pathData="M61,56 L68,56 L68,67 L61,67 Z" />
+</vector>
