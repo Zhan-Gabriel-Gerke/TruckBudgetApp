@@ -17,6 +17,9 @@ import com.truckbudget.app.ui.budgets.SpendingChart
 import com.truckbudget.app.ui.ledger.LedgerScreen
 import com.truckbudget.app.ui.ledger.LedgerUiState
 import com.truckbudget.app.ui.navigation.TopLevelDestination
+import com.truckbudget.app.ui.settings.SettingsActions
+import com.truckbudget.app.ui.settings.SettingsScreen
+import com.truckbudget.app.ui.settings.SettingsUiState
 import com.truckbudget.app.ui.transaction.SlipActions
 import com.truckbudget.app.ui.transaction.TransactionSheetUiState
 import com.truckbudget.app.ui.transaction.TransactionSlip
@@ -186,6 +189,46 @@ class ScreenshotTest {
     @Test
     fun budgetSheetError() =
         budgets(SyntheticFixtures.budgets, "phone-budget-sheet-error.png", sheet = SyntheticFixtures.budgetSheetError)
+
+    private fun settings(
+        state: SettingsUiState,
+        file: String,
+        themeMode: ThemeMode = ThemeMode.LIGHT,
+        fontScale: Float = 1f,
+    ) {
+        composeRule.setContent {
+            PhoneFrame(TopLevelDestination.SETTINGS, themeMode, fontScale) {
+                SettingsScreen(state = state, actions = SettingsActions())
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile(file))
+    }
+
+    @Test
+    fun settingsLight() = settings(SyntheticFixtures.settings, "phone-settings-light.png")
+
+    @Test
+    fun settingsDark() = settings(SyntheticFixtures.settings, "phone-settings-dark.png", ThemeMode.DARK)
+
+    @Test
+    fun settingsFontScale130() =
+        settings(SyntheticFixtures.settings, "phone-settings-font130.png", fontScale = 1.3f)
+
+    @Test
+    fun settingsImportSuccess() =
+        settings(SyntheticFixtures.settingsImportSuccess, "phone-settings-import-success.png")
+
+    @Test
+    fun settingsImportBusy() =
+        settings(SyntheticFixtures.settingsImportBusy, "phone-settings-import-busy.png")
+
+    @Test
+    fun settingsBiometricUnavailable() =
+        settings(SyntheticFixtures.settingsBiometricUnavailable, "phone-settings-biometric-unavailable.png")
+
+    @Test
+    fun settingsImportError() =
+        settings(SyntheticFixtures.settingsImportError, "phone-settings-import-error.png")
 
     /** The December chart on its own: nine categories, one over budget, the last four shared. */
     @Test

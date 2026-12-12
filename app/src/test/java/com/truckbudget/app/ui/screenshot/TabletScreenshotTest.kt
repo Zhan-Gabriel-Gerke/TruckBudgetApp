@@ -39,6 +39,8 @@ import com.truckbudget.app.ui.budgets.BudgetsScreen
 import com.truckbudget.app.ui.ledger.LedgerScreen
 import com.truckbudget.app.ui.navigation.TopLevelDestination
 import com.truckbudget.app.ui.navigation.railPageInsets
+import com.truckbudget.app.ui.settings.SettingsActions
+import com.truckbudget.app.ui.settings.SettingsScreen
 import com.truckbudget.app.ui.theme.BudgetTrackerTheme
 import com.truckbudget.app.ui.theme.Ledger
 import com.truckbudget.app.ui.transaction.SlipActions
@@ -121,6 +123,26 @@ class TabletScreenshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage(reviewFile("tablet-budgets-over-dark.png"))
+    }
+
+    @Test
+    fun settingsLight() {
+        composeRule.setContent {
+            TabletFrame(selected = TopLevelDestination.SETTINGS) {
+                SettingsScreen(SyntheticFixtures.settingsImportSuccess, SettingsActions())
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile("tablet-settings-light.png"))
+    }
+
+    @Test
+    fun settingsDark() {
+        composeRule.setContent {
+            TabletFrame(selected = TopLevelDestination.SETTINGS, themeMode = ThemeMode.DARK) {
+                SettingsScreen(SyntheticFixtures.settings, SettingsActions())
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile("tablet-settings-dark.png"))
     }
 }
 
