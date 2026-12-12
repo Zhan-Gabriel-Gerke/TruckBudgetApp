@@ -14,12 +14,12 @@
 
     <!-- Budget bars, cut into the card -->
     <path
-        android:fillColor="#1B4332"
+        android:fillColor="#1F4535"
         android:pathData="M39,50 L46,50 L46,67 L39,67 Z" />
     <path
-        android:fillColor="#1B4332"
+        android:fillColor="#1F4535"
         android:pathData="M50,43 L57,43 L57,67 L50,67 Z" />
     <path
-        android:fillColor="#1B4332"
+        android:fillColor="#1F4535"
         android:pathData="M61,56 L68,56 L68,67 L61,67 Z" />
 </vector>

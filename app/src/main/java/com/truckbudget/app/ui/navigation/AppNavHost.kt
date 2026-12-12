@@ -1,8 +1,10 @@
 package com.truckbudget.app.ui.navigation
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
@@ -12,51 +14,59 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.truckbudget.app.R
+import com.truckbudget.app.ui.accounts.AccountsRoute as AccountsDestination
+import com.truckbudget.app.ui.ledger.LedgerRoute as LedgerDestination
+import com.truckbudget.app.ui.placeholder.LaterPageScreen
+import com.truckbudget.app.ui.theme.Ledger
+import kotlin.reflect.KClass
 
-private enum class TopLevelDestination(
+/** The four top-level destinations. Each label is defined once and used everywhere. */
+internal enum class TopLevelDestination(
     val labelRes: Int,
     val icon: ImageVector,
     val route: Any,
+    val routeClass: KClass<*>,
 ) {
-    FEED(
-        labelRes = R.string.destination_feed,
-        icon = Icons.AutoMirrored.Outlined.ReceiptLong,
-        route = FeedRoute,
-    ),
-    ACCOUNTS(
-        labelRes = R.string.destination_accounts,
-        icon = Icons.Outlined.AccountBalanceWallet,
-        route = AccountsRoute,
-    ),
-    BUDGETS(
-        labelRes = R.string.destination_budgets,
-        icon = Icons.Outlined.PieChart,
-        route = BudgetsRoute,
-    ),
-    SETTINGS(
-        labelRes = R.string.destination_settings,
-        icon = Icons.Outlined.Settings,
-        route = SettingsRoute,
-    ),
+    LEDGER(R.string.destination_ledger, Icons.AutoMirrored.Outlined.ReceiptLong, LedgerRoute, LedgerRoute::class),
+    ACCOUNTS(R.string.destination_accounts, Icons.Outlined.AccountBalanceWallet, AccountsRoute(), AccountsRoute::class),
+    BUDGETS(R.string.destination_budgets, Icons.Outlined.PieChart, BudgetsRoute, BudgetsRoute::class),
+    SETTINGS(R.string.destination_settings, Icons.Outlined.Settings, SettingsRoute, SettingsRoute::class),
 }
 
-/** App shell: a bottom bar and a host for the four top-level destinations. */
+/** Width from which the navigation bar becomes a navigation rail (Material's medium class). */
+private val RailFromWidth = 600.dp
+
+/**
+ * App shell: a Material navigation bar on compact width (a rail from medium width up) and the
+ * host for the four top-level destinations. Edge to edge: the bar and rail take the system bar
+ * insets, each page's top app bar takes the status bar. System back pops to the ledger, then
+ * leaves the app.
+ */
 @Composable
 fun AppNavHost(
     modifier: Modifier = Modifier,
@@ -64,73 +74,109 @@ fun AppNavHost(
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+    val density = LocalDensity.current
+    val widthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val useRail = widthDp >= RailFromWidth
 
     Scaffold(
         modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            NavigationBar {
-                TopLevelDestination.entries.forEach { destination ->
-                    NavigationBarItem(
-                        selected = currentDestination.isTopLevelDestination(destination),
-                        onClick = { navController.navigateToTopLevel(destination) },
-                        icon = {
-                            Icon(
-                                imageVector = destination.icon,
-                                contentDescription = null,
-                            )
-                        },
-                        label = { Text(stringResource(destination.labelRes)) },
-                    )
-                }
+            if (!useRail) {
+                AppNavigationBar(
+                    isSelected = { currentDestination.isOn(it) },
+                    onSelect = navController::navigateToTopLevel,
+                )
             }
         },
     ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = FeedRoute,
-            modifier = Modifier.padding(innerPadding),
-        ) {
-            composable<FeedRoute> {
-                PlaceholderDestination(title = stringResource(R.string.destination_feed))
+        Row(Modifier.fillMaxSize().padding(innerPadding)) {
+            if (useRail) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    windowInsets = WindowInsets.safeDrawing,
+                ) {
+                    TopLevelDestination.entries.forEach { destination ->
+                        NavigationRailItem(
+                            selected = currentDestination.isOn(destination),
+                            onClick = { navController.navigateToTopLevel(destination) },
+                            icon = { Icon(destination.icon, contentDescription = null) },
+                            label = { Text(stringResource(destination.labelRes), maxLines = 1) },
+                            colors = NavigationRailItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                            ),
+                        )
+                    }
+                }
             }
-            composable<AccountsRoute> {
-                PlaceholderDestination(title = stringResource(R.string.destination_accounts))
-            }
-            composable<BudgetsRoute> {
-                PlaceholderDestination(title = stringResource(R.string.destination_budgets))
-            }
-            composable<SettingsRoute> {
-                PlaceholderDestination(title = stringResource(R.string.destination_settings))
+            NavHost(
+                navController = navController,
+                startDestination = LedgerRoute,
+                modifier = Modifier.weight(1f),
+            ) {
+                composable<LedgerRoute> {
+                    LedgerDestination(
+                        onOpenFirstAccount = {
+                            navController.navigate(AccountsRoute(openEditor = true)) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                            }
+                        },
+                    )
+                }
+                composable<AccountsRoute> { entry ->
+                    AccountsDestination(openEditorOnStart = entry.toRoute<AccountsRoute>().openEditor)
+                }
+                composable<BudgetsRoute> {
+                    LaterPageScreen(
+                        title = stringResource(R.string.destination_budgets),
+                        head = stringResource(R.string.budgets_placeholder_head),
+                        body = stringResource(R.string.budgets_placeholder_body),
+                    )
+                }
+                composable<SettingsRoute> {
+                    LaterPageScreen(
+                        title = stringResource(R.string.destination_settings),
+                        head = stringResource(R.string.settings_placeholder_head),
+                        body = stringResource(R.string.settings_placeholder_body),
+                    )
+                }
             }
         }
     }
 }
 
+/** The Material navigation bar, re-dressed in the ledger's tab and rule colours. */
 @Composable
-private fun PlaceholderDestination(title: String, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
+internal fun AppNavigationBar(
+    isSelected: (TopLevelDestination) -> Boolean,
+    onSelect: (TopLevelDestination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    NavigationBar(
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 0.dp,
     ) {
-        Text(text = title, style = MaterialTheme.typography.titleLarge)
+        TopLevelDestination.entries.forEach { destination ->
+            NavigationBarItem(
+                selected = isSelected(destination),
+                onClick = { onSelect(destination) },
+                icon = { Icon(destination.icon, contentDescription = null) },
+                label = { Text(stringResource(destination.labelRes), maxLines = 1) },
+                colors = NavigationBarItemDefaults.colors(
+                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedTextColor = Ledger.colors.ruleStrong,
+                ),
+            )
+        }
     }
 }
 
-/**
- * A top-level route has no arguments, so Navigation uses the serializer name of the route class
- * as its route string.
- */
-private fun NavDestination?.isTopLevelDestination(destination: TopLevelDestination): Boolean {
-    val current = this ?: return false
-    val routeName = when (destination.route) {
-        FeedRoute -> FeedRoute.serializer().descriptor.serialName
-        AccountsRoute -> AccountsRoute.serializer().descriptor.serialName
-        BudgetsRoute -> BudgetsRoute.serializer().descriptor.serialName
-        SettingsRoute -> SettingsRoute.serializer().descriptor.serialName
-        else -> return false
-    }
-    return current.route == routeName
-}
+private fun NavDestination?.isOn(destination: TopLevelDestination): Boolean =
+    this?.hierarchy?.any { it.hasRoute(destination.routeClass) } == true
 
 private fun NavHostController.navigateToTopLevel(destination: TopLevelDestination) {
     navigate(destination.route) {

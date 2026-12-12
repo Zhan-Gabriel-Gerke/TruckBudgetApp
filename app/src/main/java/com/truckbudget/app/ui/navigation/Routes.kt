@@ -2,12 +2,13 @@ package com.truckbudget.app.ui.navigation
 
 import kotlinx.serialization.Serializable
 
-/** Start destination of the app. */
+/** Start destination: the ledger page. */
 @Serializable
-data object FeedRoute
+data object LedgerRoute
 
+/** @property openEditor Open the new-account form on arrival (from the ledger's empty state). */
 @Serializable
-data object AccountsRoute
+data class AccountsRoute(val openEditor: Boolean = false)
 
 @Serializable
 data object BudgetsRoute

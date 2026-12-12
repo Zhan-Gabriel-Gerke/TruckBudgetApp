@@ -37,10 +37,14 @@ object AppModule {
         context.preferencesDataStoreFile("user_preferences")
     }
 
-    /** A single injectable clock keeps time-dependent logic testable. */
+    /**
+     * A single injectable clock keeps time-dependent logic testable. Its instant is UTC (used for
+     * `created_at_utc`); its zone is the device's, so `LocalDate.now(clock)` is the person's
+     * local "today" for accounting dates.
+     */
     @Provides
     @Singleton
-    fun provideClock(): Clock = Clock.systemUTC()
+    fun provideClock(): Clock = Clock.systemDefaultZone()
 
     /**
      * The production database. New databases are seeded with the default categories. There are

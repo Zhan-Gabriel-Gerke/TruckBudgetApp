@@ -1,0 +1,420 @@
+package com.truckbudget.app.ui.transaction
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.truckbudget.app.data.repo.AccountRepository
+import com.truckbudget.app.data.repo.CategoryRepository
+import com.truckbudget.app.data.repo.InvalidTransactionException
+import com.truckbudget.app.data.repo.TransactionRepository
+import com.truckbudget.app.domain.model.Account
+import com.truckbudget.app.domain.model.Category
+import com.truckbudget.app.domain.model.CategoryType
+import com.truckbudget.app.domain.model.Transaction
+import com.truckbudget.app.domain.model.TransactionType
+import com.truckbudget.app.domain.service.MoneyParseError
+import com.truckbudget.app.domain.service.MoneyParseResult
+import com.truckbudget.app.domain.service.MoneyParser
+import com.truckbudget.app.domain.service.ValidationReason
+import com.truckbudget.app.ui.common.MoneyFormat
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Clock
+import java.time.LocalDate
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** The three kinds of entry the slip writes. */
+enum class EntryMode(val transactionType: TransactionType) {
+    INCOME(TransactionType.INCOME),
+    EXPENSE(TransactionType.EXPENSE),
+    TRANSFER(TransactionType.TRANSFER),
+    ;
+
+    /** The category type this mode picks from, or `null` for a transfer. */
+    val categoryType: CategoryType?
+        get() = when (this) {
+            INCOME -> CategoryType.INCOME
+            EXPENSE -> CategoryType.EXPENSE
+            TRANSFER -> null
+        }
+
+    companion object {
+        fun of(type: TransactionType): EntryMode = entries.first { it.transactionType == type }
+    }
+}
+
+data class AccountOption(val id: Long, val name: String, val currencyCode: String)
+
+data class CategoryOption(val id: Long, val name: String, val iconKey: String)
+
+/** Which part of the slip a validation failure belongs to, so the message sits next to it. */
+enum class SlipField { AMOUNT, ACCOUNT, CATEGORY, TARGET_ACCOUNT, TARGET_AMOUNT, FORM }
+
+/** What happened when the slip closed with a write. */
+sealed interface SlipOutcome {
+    data class Saved(val transactionId: Long, val isNew: Boolean) : SlipOutcome
+
+    /** [transaction] is the deleted row, kept so the ledger can offer to undo. */
+    data class Deleted(val transaction: Transaction) : SlipOutcome
+}
+
+data class TransactionSheetUiState(
+    val isOpen: Boolean = false,
+    /** True while an existing entry is being read for editing. */
+    val isLoading: Boolean = false,
+    val editingId: Long? = null,
+    val mode: EntryMode = EntryMode.EXPENSE,
+    /** Accounts the entry can be written against: active ones, plus the entry's own if archived. */
+    val accounts: List<AccountOption> = emptyList(),
+    /** Accounts a transfer can go to: [accounts] without the source account. */
+    val targetAccounts: List<AccountOption> = emptyList(),
+    /** Categories of the mode's type. Empty for a transfer. */
+    val categories: List<CategoryOption> = emptyList(),
+    val accountId: Long? = null,
+    val targetAccountId: Long? = null,
+    val categoryId: Long? = null,
+    val amountInput: String = "",
+    val targetAmountInput: String = "",
+    val dateEpochDay: Long = 0,
+    val note: String = "",
+    val amountError: MoneyParseError? = null,
+    val targetAmountError: MoneyParseError? = null,
+    /** The repository's verdict on the last save, shown next to [SlipField] of the reason. */
+    val validationError: ValidationReason? = null,
+    /** The entry vanished or the write failed in a way the person cannot fix on the slip. */
+    val unexpectedError: Boolean = false,
+    val isSaving: Boolean = false,
+    val outcome: SlipOutcome? = null,
+) {
+    val isEditing: Boolean get() = editingId != null
+
+    val sourceCurrency: String? get() = accounts.firstOrNull { it.id == accountId }?.currencyCode
+
+    val targetCurrency: String?
+        get() = targetAccounts.firstOrNull { it.id == targetAccountId }?.currencyCode
+
+    /** A transfer between currencies needs the amount the target account received. */
+    val needsTargetAmount: Boolean
+        get() = mode == EntryMode.TRANSFER && sourceCurrency != null && targetCurrency != null &&
+            sourceCurrency != targetCurrency
+}
+
+/** The person's draft, before the account and category lists are joined in. */
+private data class SlipForm(
+    val isOpen: Boolean = false,
+    val isLoading: Boolean = false,
+    val editingId: Long? = null,
+    /** Archived accounts and category the edited entry already uses; they stay selectable. */
+    val keptAccountIds: Set<Long> = emptySet(),
+    val keptCategoryId: Long? = null,
+    val mode: EntryMode = EntryMode.EXPENSE,
+    val accountId: Long? = null,
+    val targetAccountId: Long? = null,
+    val categoryId: Long? = null,
+    val amountInput: String = "",
+    val targetAmountInput: String = "",
+    val dateEpochDay: Long = 0,
+    val note: String = "",
+    val amountError: MoneyParseError? = null,
+    val targetAmountError: MoneyParseError? = null,
+    val validationError: ValidationReason? = null,
+    val unexpectedError: Boolean = false,
+    val isSaving: Boolean = false,
+    val outcome: SlipOutcome? = null,
+)
+
+/**
+ * The add/edit slip. Amounts are parsed by [MoneyParser] against the source account's currency
+ * (and the target's for the amount received); every write goes through [TransactionRepository],
+ * whose [InvalidTransactionException] becomes [TransactionSheetUiState.validationError].
+ */
+@HiltViewModel
+class TransactionSheetViewModel @Inject constructor(
+    private val accountRepository: AccountRepository,
+    categoryRepository: CategoryRepository,
+    private val transactionRepository: TransactionRepository,
+    private val clock: Clock,
+) : ViewModel() {
+
+    private val form = MutableStateFlow(SlipForm())
+
+    val uiState: StateFlow<TransactionSheetUiState> = combine(
+        form,
+        accountRepository.observeAll(),
+        categoryRepository.observeAll(),
+    ) { form, accounts, categories -> buildState(form, accounts, categories) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = TransactionSheetUiState(),
+        )
+
+    /** Opens a blank slip dated today, on the first active account. */
+    fun openNew() {
+        viewModelScope.launch {
+            val firstActive = accountRepository.observeAll().first().firstOrNull { !it.isArchived }
+            form.value = SlipForm(
+                isOpen = true,
+                accountId = firstActive?.id,
+                dateEpochDay = LocalDate.now(clock).toEpochDay(),
+            )
+        }
+    }
+
+    /** Opens the slip on the stored entry [transactionId]. */
+    fun openEdit(transactionId: Long) {
+        form.value = SlipForm(isOpen = true, isLoading = true, editingId = transactionId)
+        viewModelScope.launch {
+            val stored = transactionRepository.getById(transactionId)
+            if (stored == null) {
+                form.update { it.copy(isLoading = false, unexpectedError = true) }
+                return@launch
+            }
+            val source = accountRepository.getById(stored.accountId)
+            val target = stored.targetAccountId?.let { accountRepository.getById(it) }
+            form.value = SlipForm(
+                isOpen = true,
+                editingId = stored.id,
+                keptAccountIds = setOfNotNull(stored.accountId, stored.targetAccountId),
+                keptCategoryId = stored.categoryId,
+                mode = EntryMode.of(stored.type),
+                accountId = stored.accountId,
+                targetAccountId = stored.targetAccountId,
+                categoryId = stored.categoryId,
+                amountInput = source?.let { MoneyFormat.editable(stored.amountMinor, it.currencyCode) }
+                    .orEmpty(),
+                targetAmountInput = if (source != null && target != null &&
+                    source.currencyCode != target.currencyCode
+                ) {
+                    MoneyFormat.editable(
+                        stored.targetAmountMinor ?: stored.amountMinor,
+                        target.currencyCode,
+                    )
+                } else {
+                    ""
+                },
+                dateEpochDay = stored.dateEpochDay,
+                note = stored.note.orEmpty(),
+            )
+        }
+    }
+
+    fun dismiss() {
+        form.update { it.copy(isOpen = false) }
+    }
+
+    /** The ledger has acted on [TransactionSheetUiState.outcome]; the slip closes. */
+    fun consumeOutcome() {
+        form.update { it.copy(isOpen = false, outcome = null) }
+    }
+
+    /** Switching mode drops what no longer applies: the category, or the transfer target. */
+    fun onModeChange(mode: EntryMode) = edit {
+        if (mode == it.mode) return@edit it
+        it.copy(
+            mode = mode,
+            categoryId = null,
+            targetAccountId = if (mode == EntryMode.TRANSFER) it.targetAccountId else null,
+            targetAmountInput = if (mode == EntryMode.TRANSFER) it.targetAmountInput else "",
+            targetAmountError = null,
+            amountError = null,
+        )
+    }
+
+    fun onAmountChange(input: String) = edit { it.copy(amountInput = input, amountError = null) }
+
+    fun onTargetAmountChange(input: String) =
+        edit { it.copy(targetAmountInput = input, targetAmountError = null) }
+
+    fun onAccountChange(accountId: Long) = edit {
+        it.copy(
+            accountId = accountId,
+            targetAccountId = it.targetAccountId.takeIf { target -> target != accountId },
+            amountError = null,
+            targetAmountError = null,
+        )
+    }
+
+    fun onTargetAccountChange(accountId: Long) = edit {
+        if (accountId == it.accountId) return@edit it
+        it.copy(targetAccountId = accountId, targetAmountError = null)
+    }
+
+    fun onCategoryChange(categoryId: Long) = edit { it.copy(categoryId = categoryId) }
+
+    fun onDateChange(epochDay: Long) = edit { it.copy(dateEpochDay = epochDay) }
+
+    fun onNoteChange(note: String) = edit { it.copy(note = note) }
+
+    /**
+     * Parses the amounts and writes the entry. Parse errors stay on the slip; the repository's
+     * validation reason, if any, is mapped to [TransactionSheetUiState.validationError]. Nothing
+     * here throws.
+     */
+    fun save() {
+        val state = uiState.value
+        val current = form.value
+        if (current.isSaving || !current.isOpen || current.isLoading) return
+
+        val source = state.accounts.firstOrNull { it.id == current.accountId }
+        if (source == null) {
+            // Accounts are never deleted, so a chosen account that left the list was archived.
+            val reason = if (current.accountId == null) {
+                ValidationReason.ACCOUNT_NOT_FOUND
+            } else {
+                ValidationReason.ACCOUNT_ARCHIVED
+            }
+            form.update { it.copy(validationError = reason) }
+            return
+        }
+        val amount = MoneyParser.parseMinor(current.amountInput, source.currencyCode)
+        val target = if (current.mode == EntryMode.TRANSFER) {
+            state.targetAccounts.firstOrNull { it.id == current.targetAccountId }
+        } else {
+            null
+        }
+        val targetAmount = if (target != null && target.currencyCode != source.currencyCode) {
+            MoneyParser.parseMinor(current.targetAmountInput, target.currencyCode)
+        } else {
+            null
+        }
+        val amountError = (amount as? MoneyParseResult.Invalid)?.error
+        val targetAmountError = (targetAmount as? MoneyParseResult.Invalid)?.error
+        if (amountError != null || targetAmountError != null) {
+            form.update {
+                it.copy(
+                    amountError = amountError,
+                    targetAmountError = targetAmountError,
+                    validationError = null,
+                )
+            }
+            return
+        }
+
+        val isTransfer = current.mode == EntryMode.TRANSFER
+        val draft = Transaction(
+            id = current.editingId ?: 0L,
+            type = current.mode.transactionType,
+            amountMinor = (amount as MoneyParseResult.Parsed).minor,
+            accountId = source.id,
+            targetAccountId = if (isTransfer) current.targetAccountId else null,
+            targetAmountMinor = (targetAmount as? MoneyParseResult.Parsed)?.minor,
+            categoryId = if (isTransfer) null else current.categoryId,
+            dateEpochDay = current.dateEpochDay,
+            note = current.note.trim().ifEmpty { null },
+        )
+
+        form.update { it.copy(isSaving = true, validationError = null, unexpectedError = false) }
+        viewModelScope.launch {
+            val editingId = current.editingId
+            try {
+                val id = if (editingId == null) {
+                    transactionRepository.insert(draft)
+                } else {
+                    transactionRepository.update(draft)
+                    editingId
+                }
+                val outcome = SlipOutcome.Saved(id, isNew = editingId == null)
+                form.update { it.copy(isSaving = false, outcome = outcome) }
+            } catch (error: InvalidTransactionException) {
+                form.update { it.copy(isSaving = false, validationError = error.reason) }
+            } catch (_: IllegalStateException) {
+                // The entry was deleted while the slip was open.
+                form.update { it.copy(isSaving = false, unexpectedError = true) }
+            } catch (_: IllegalArgumentException) {
+                form.update { it.copy(isSaving = false, unexpectedError = true) }
+            }
+        }
+    }
+
+    /** Deletes the entry being edited; the ledger offers an undo. */
+    fun delete() {
+        val id = form.value.editingId ?: return
+        if (form.value.isSaving) return
+        form.update { it.copy(isSaving = true) }
+        viewModelScope.launch {
+            val stored = transactionRepository.getById(id)
+            if (stored != null && transactionRepository.deleteById(id)) {
+                form.update { it.copy(isSaving = false, outcome = SlipOutcome.Deleted(stored)) }
+            } else {
+                form.update { it.copy(isSaving = false, unexpectedError = true) }
+            }
+        }
+    }
+
+    /** Any edit clears the last save's verdict; the person is fixing it. */
+    private inline fun edit(crossinline change: (SlipForm) -> SlipForm) {
+        form.update { change(it).copy(validationError = null, unexpectedError = false) }
+    }
+
+    private fun buildState(
+        form: SlipForm,
+        accounts: List<Account>,
+        categories: List<Category>,
+    ): TransactionSheetUiState {
+        val selectable = accounts
+            .filter { !it.isArchived || it.id in form.keptAccountIds }
+            .map { AccountOption(it.id, it.name, it.currencyCode) }
+        val categoryType = form.mode.categoryType
+        val categoryOptions = if (categoryType == null) {
+            emptyList()
+        } else {
+            categories
+                .filter { it.type == categoryType && (!it.isArchived || it.id == form.keptCategoryId) }
+                .map { CategoryOption(it.id, it.name, it.iconKey) }
+        }
+        return TransactionSheetUiState(
+            isOpen = form.isOpen,
+            isLoading = form.isLoading,
+            editingId = form.editingId,
+            mode = form.mode,
+            accounts = selectable,
+            targetAccounts = selectable.filter { it.id != form.accountId },
+            categories = categoryOptions,
+            accountId = form.accountId,
+            targetAccountId = form.targetAccountId,
+            categoryId = form.categoryId,
+            amountInput = form.amountInput,
+            targetAmountInput = form.targetAmountInput,
+            dateEpochDay = form.dateEpochDay,
+            note = form.note,
+            amountError = form.amountError,
+            targetAmountError = form.targetAmountError,
+            validationError = form.validationError,
+            unexpectedError = form.unexpectedError,
+            isSaving = form.isSaving,
+            outcome = form.outcome,
+        )
+    }
+}
+
+/** The part of the slip each validation reason belongs to. */
+val ValidationReason.field: SlipField
+    get() = when (this) {
+        ValidationReason.AMOUNT_NOT_POSITIVE -> SlipField.AMOUNT
+        ValidationReason.ACCOUNT_NOT_FOUND,
+        ValidationReason.ACCOUNT_ARCHIVED,
+        -> SlipField.ACCOUNT
+        ValidationReason.MISSING_CATEGORY,
+        ValidationReason.CATEGORY_ARCHIVED,
+        ValidationReason.CATEGORY_TYPE_MISMATCH,
+        -> SlipField.CATEGORY
+        ValidationReason.MISSING_TARGET_ACCOUNT,
+        ValidationReason.SAME_ACCOUNT_TRANSFER,
+        ValidationReason.TARGET_ACCOUNT_ARCHIVED,
+        -> SlipField.TARGET_ACCOUNT
+        ValidationReason.TARGET_AMOUNT_NOT_POSITIVE,
+        ValidationReason.TARGET_AMOUNT_CURRENCY_MISMATCH,
+        ValidationReason.MISSING_TARGET_AMOUNT,
+        -> SlipField.TARGET_AMOUNT
+        ValidationReason.UNEXPECTED_TARGET_ACCOUNT,
+        ValidationReason.UNEXPECTED_TARGET_AMOUNT,
+        ValidationReason.UNEXPECTED_CATEGORY,
+        -> SlipField.FORM
+    }

@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.roborazzi)
 }
 
 android {
@@ -46,9 +47,17 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            all { test ->
+                // Screenshot tests render with Robolectric's native graphics; give them room.
+                test.maxHeapSize = "3g"
+            }
         }
     }
 }
+
+// Screenshot renders for design review are recorded with `./gradlew recordRoborazziDebug`.
+// Each screenshot test writes its own file under <repo>/.impeccable/review/
+// (see app/src/test/.../ui/screenshot/ScreenshotSupport.kt).
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
@@ -94,4 +103,10 @@ dependencies {
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.compose.ui.test.manifest)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.roborazzi.junit.rule)
 }

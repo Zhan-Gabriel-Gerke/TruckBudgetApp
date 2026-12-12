@@ -2,8 +2,134 @@
 <resources>
     <string name="app_name">Budget Tracker</string>
 
+    <!-- Top-level destinations -->
+    <string name="destination_ledger">Ledger</string>
     <string name="destination_accounts">Accounts</string>
-    <string name="destination_feed">Feed</string>
     <string name="destination_budgets">Budgets</string>
     <string name="destination_settings">Settings</string>
+
+    <!-- Shared actions -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_undo">Undo</string>
+
+    <!-- Ledger -->
+    <string name="ledger_title">Ledger</string>
+    <string name="ledger_add_entry">Write an entry</string>
+    <string name="ledger_empty_accounts_title">No accounts on this page yet</string>
+    <string name="ledger_empty_accounts_body">Each column at the head of the ledger is one place you keep money: a card, a cash wallet, savings. Open the first one and its starting balance heads the page.</string>
+    <string name="ledger_empty_accounts_action">Open the first account</string>
+    <string name="ledger_empty_entries_title">The page is ruled and empty</string>
+    <string name="ledger_empty_entries_body">Tap the stamp to write the first entry. Every balance above is worked out from the entries below it.</string>
+    <string name="day_today">Today</string>
+    <string name="day_yesterday">Yesterday</string>
+    <string name="day_head_relative">%1$s · %2$s</string>
+    <string name="entry_transfer_title">Transfer → %1$s</string>
+    <string name="entry_deleted">Entry struck out</string>
+
+    <!-- Spoken money and rows (TalkBack) -->
+    <string name="a11y_amount_negative">minus %1$s %2$s</string>
+    <string name="a11y_amount_positive">%1$s %2$s</string>
+    <string name="a11y_entry">%1$s, %2$s, %3$s</string>
+    <string name="a11y_entry_note">%1$s, %2$s, %3$s, note: %4$s</string>
+    <string name="a11y_entry_transfer">Transfer of %1$s from %2$s to %3$s</string>
+    <string name="a11y_entry_transfer_fx">Transfer of %1$s from %2$s to %3$s, received %4$s</string>
+    <string name="a11y_head_account">%1$s, balance %2$s</string>
+    <string name="a11y_day_net">%1$s, net %2$s</string>
+    <string name="a11y_edit_entry">Edit entry</string>
+
+    <!-- The slip: add and edit an entry -->
+    <string name="slip_title_new">New entry</string>
+    <string name="slip_title_edit">Edit entry</string>
+    <string name="mode_income">Income</string>
+    <string name="mode_expense">Expense</string>
+    <string name="mode_transfer">Transfer</string>
+    <string name="slip_amount">Amount</string>
+    <string name="slip_amount_in">Amount in %1$s</string>
+    <string name="slip_amount_sent">Amount sent in %1$s</string>
+    <string name="slip_account_expense">Paid from</string>
+    <string name="slip_account_income">Paid into</string>
+    <string name="slip_account_transfer">From</string>
+    <string name="slip_target">To</string>
+    <string name="slip_category">Category</string>
+    <string name="slip_amount_received">Amount received in %1$s</string>
+    <string name="slip_amount_received_help">%1$s and %2$s differ, so write what actually arrived.</string>
+    <string name="slip_date">Date</string>
+    <string name="slip_change_date">Change date, %1$s</string>
+    <string name="slip_note">Note (optional)</string>
+    <string name="slip_save_new">Save entry</string>
+    <string name="slip_save_edit">Save changes</string>
+    <string name="slip_delete">Delete entry</string>
+    <string name="slip_no_target">Open a second account to move money between accounts.</string>
+    <string name="slip_no_categories">No active categories of this kind.</string>
+    <string name="date_pick_confirm">Set date</string>
+
+    <!-- Amount parse errors -->
+    <string name="error_amount_empty">Write an amount.</string>
+    <string name="error_amount_not_a_number">Use digits with one decimal point, like 12.50.</string>
+    <string name="error_amount_decimals">Use at most two decimal places.</string>
+    <string name="error_amount_whole">%1$s takes whole amounts, without decimals.</string>
+    <string name="error_amount_out_of_range">That amount is too large to record.</string>
+
+    <!-- Repository validation reasons -->
+    <string name="validation_amount_not_positive">The amount must be more than zero; the mode sets the direction.</string>
+    <string name="validation_account_not_found">Choose an account.</string>
+    <string name="validation_account_archived">That account was archived. Choose an active one.</string>
+    <string name="validation_missing_category">Choose a category.</string>
+    <string name="validation_category_archived">That category was archived. Choose another.</string>
+    <string name="validation_category_type_mismatch">That category belongs to the other side of the ledger. Choose another.</string>
+    <string name="validation_unexpected_target_account">Income and expenses go to one account only.</string>
+    <string name="validation_unexpected_target_amount">Only a transfer between currencies takes an amount received.</string>
+    <string name="validation_unexpected_category">A transfer takes no category.</string>
+    <string name="validation_missing_target_account">Choose the account the money went to.</string>
+    <string name="validation_same_account_transfer">A transfer needs two different accounts.</string>
+    <string name="validation_target_account_archived">The receiving account was archived. Choose an active one.</string>
+    <string name="validation_target_amount_not_positive">The amount received must be more than zero.</string>
+    <string name="validation_target_amount_currency_mismatch">Both accounts use the same currency, so the amounts must match.</string>
+    <string name="validation_missing_target_amount">Write the amount the other account received.</string>
+    <string name="error_entry_unexpected">This entry could not be saved; it may have been deleted. Close the slip and try again.</string>
+
+    <!-- Accounts -->
+    <string name="accounts_title">Accounts</string>
+    <string name="accounts_add">Open an account</string>
+    <string name="accounts_column_account">Account</string>
+    <string name="accounts_column_balance">Balance</string>
+    <string name="accounts_empty_title">No accounts yet</string>
+    <string name="accounts_empty_body">Open one for each place you keep money. A balance is the starting balance plus every entry since.</string>
+    <plurals name="accounts_archived_toggle">
+        <item quantity="one">%d archived account</item>
+        <item quantity="other">%d archived accounts</item>
+    </plurals>
+    <string name="accounts_restore">Restore</string>
+    <string name="accounts_restore_named">Restore %1$s</string>
+    <string name="accounts_type_and_currency">%1$s · %2$s</string>
+    <string name="account_type_cash">Cash</string>
+    <string name="account_type_card">Card</string>
+    <string name="account_type_savings">Savings</string>
+    <string name="account_editor_new">New account</string>
+    <string name="account_editor_edit">Edit account</string>
+    <string name="account_name">Name</string>
+    <string name="account_type">Type</string>
+    <string name="account_currency">Currency</string>
+    <string name="account_currency_choose">Currency %1$s, change</string>
+    <string name="account_starting_balance">Starting balance</string>
+    <string name="account_starting_balance_help">May be negative, for a card that starts in debt.</string>
+    <string name="account_save_new">Open account</string>
+    <string name="account_save_edit">Save changes</string>
+    <string name="account_archive">Archive account</string>
+    <string name="account_name_error">Give the account a name.</string>
+    <string name="account_currency_locked">This account already has entries, so its currency can\'t change.</string>
+    <string name="currency_search">Search currencies</string>
+    <string name="currency_none">No supported currency matches \"%1$s\".</string>
+    <string name="archive_dialog_title">Archive %1$s?</string>
+    <string name="archive_dialog_body">It leaves the ledger head and takes no new entries. Its entries and history stay, and you can restore it from the archived accounts.</string>
+    <string name="archive_confirm">Archive</string>
+    <string name="account_archived">%1$s archived</string>
+    <string name="account_restored">%1$s restored</string>
+    <string name="account_save_failed">That change couldn\'t be saved. Try again.</string>
+
+    <!-- Later pages -->
+    <string name="budgets_placeholder_head">Monthly limits</string>
+    <string name="budgets_placeholder_body">A limit per expense category and month will be ruled on this page in the next update, with what is left beside each one.</string>
+    <string name="settings_placeholder_head">Preferences</string>
+    <string name="settings_placeholder_body">Theme, default currency, backups and the app lock will be set on this page in the next update.</string>
 </resources>

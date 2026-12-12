@@ -1,0 +1,1010 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-12T16:09:44+00:00",
+  "title": "Design System: Budget Tracker",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Ledger Paper",
+        "canonical": "#E8EEE5",
+        "theme": "light",
+        "tonalRamp": [
+          "#090C07",
+          "#222720",
+          "#3F443D",
+          "#5E635B",
+          "#7F847C",
+          "#A1A79F",
+          "#C5CBC2",
+          "#EBF1E8"
+        ]
+      },
+      "paper-slip": {
+        "role": "neutral",
+        "displayName": "Paper Slip",
+        "canonical": "#F5F8F2",
+        "theme": "light",
+        "tonalRamp": [
+          "#0A0C08",
+          "#242622",
+          "#41433E",
+          "#60625D",
+          "#81837E",
+          "#A3A6A0",
+          "#C7CAC4",
+          "#EDF0EA"
+        ]
+      },
+      "paper-low": {
+        "role": "neutral",
+        "displayName": "Paper Low",
+        "canonical": "#E2E9DF",
+        "theme": "light",
+        "tonalRamp": [
+          "#080D07",
+          "#22271F",
+          "#3E443C",
+          "#5D635B",
+          "#7E857C",
+          "#A1A79E",
+          "#C5CCC2",
+          "#EAF1E7"
+        ]
+      },
+      "paper-mid": {
+        "role": "neutral",
+        "displayName": "Paper Mid",
+        "canonical": "#DCE4D8",
+        "theme": "light",
+        "tonalRamp": [
+          "#080D06",
+          "#21271E",
+          "#3E443B",
+          "#5D6459",
+          "#7E857A",
+          "#A0A89C",
+          "#C4CCC0",
+          "#E9F1E5"
+        ]
+      },
+      "paper-high": {
+        "role": "neutral",
+        "displayName": "Paper High",
+        "canonical": "#D6DFD2",
+        "theme": "light",
+        "tonalRamp": [
+          "#080D05",
+          "#21271E",
+          "#3D453A",
+          "#5C6459",
+          "#7D8579",
+          "#A0A89C",
+          "#C3CCC0",
+          "#E9F2E5"
+        ]
+      },
+      "paper-highest": {
+        "role": "neutral",
+        "displayName": "Paper Highest",
+        "canonical": "#CFD9CB",
+        "theme": "light",
+        "tonalRamp": [
+          "#070D05",
+          "#20281D",
+          "#3D4539",
+          "#5C6458",
+          "#7C8679",
+          "#9FA89B",
+          "#C3CDBF",
+          "#E8F2E4"
+        ]
+      },
+      "paper-dim": {
+        "role": "neutral",
+        "displayName": "Paper Dim",
+        "canonical": "#D3DCCF",
+        "theme": "light",
+        "tonalRamp": [
+          "#070D05",
+          "#21271E",
+          "#3D453A",
+          "#5C6459",
+          "#7D8579",
+          "#A0A89C",
+          "#C3CCBF",
+          "#E9F2E5"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Near-Black Ink",
+        "canonical": "#18201B",
+        "theme": "light",
+        "tonalRamp": [
+          "#060D09",
+          "#1F2722",
+          "#3C453F",
+          "#5B645E",
+          "#7B857F",
+          "#9EA8A1",
+          "#C2CCC5",
+          "#E7F2EB"
+        ]
+      },
+      "ink-faded": {
+        "role": "neutral",
+        "displayName": "Faded Ink",
+        "canonical": "#46534B",
+        "theme": "light",
+        "tonalRamp": [
+          "#040E08",
+          "#1C2821",
+          "#39463E",
+          "#58655D",
+          "#78867E",
+          "#9BA9A0",
+          "#BECEC4",
+          "#E3F3E9"
+        ]
+      },
+      "ledger-red": {
+        "role": "tertiary",
+        "displayName": "Ledger Red",
+        "canonical": "#A61E1B",
+        "theme": "light",
+        "tonalRamp": [
+          "#2D0000",
+          "#510000",
+          "#751F1A",
+          "#9A4239",
+          "#C06459",
+          "#E6867B",
+          "#FFAA9E",
+          "#FFCFC2"
+        ]
+      },
+      "ledger-red-container": {
+        "role": "tertiary",
+        "displayName": "Ledger Red Container",
+        "canonical": "#F4D7D2",
+        "theme": "light",
+        "tonalRamp": [
+          "#170604",
+          "#341F1C",
+          "#523C38",
+          "#735A56",
+          "#957B77",
+          "#B99E99",
+          "#DEC2BD",
+          "#FFE7E2"
+        ]
+      },
+      "on-ledger-red-container": {
+        "role": "tertiary",
+        "displayName": "On Ledger Red Container",
+        "canonical": "#410A07",
+        "theme": "light",
+        "tonalRamp": [
+          "#250000",
+          "#460F0B",
+          "#682E27",
+          "#8B4E45",
+          "#AF6F65",
+          "#D59187",
+          "#FBB5AA",
+          "#FFDACF"
+        ]
+      },
+      "rule-green-ink": {
+        "role": "secondary",
+        "displayName": "Rule-Green Ink",
+        "canonical": "#2A6448",
+        "theme": "light",
+        "tonalRamp": [
+          "#001302",
+          "#003017",
+          "#104E34",
+          "#356F52",
+          "#579172",
+          "#7AB495",
+          "#9DD9B8",
+          "#C2FFDD"
+        ]
+      },
+      "stamp-green": {
+        "role": "primary",
+        "displayName": "Stamp Green",
+        "canonical": "#1F4535",
+        "theme": "light",
+        "tonalRamp": [
+          "#001106",
+          "#042D1E",
+          "#254B3B",
+          "#446B59",
+          "#658D7A",
+          "#87B09C",
+          "#ABD4C0",
+          "#CFFAE5"
+        ]
+      },
+      "stamp-green-container": {
+        "role": "primary",
+        "displayName": "Stamp Green Container",
+        "canonical": "#C3DDCC",
+        "theme": "light",
+        "tonalRamp": [
+          "#000F05",
+          "#152A1E",
+          "#32483A",
+          "#516859",
+          "#71897A",
+          "#93AC9C",
+          "#B7D1C0",
+          "#DCF6E5"
+        ]
+      },
+      "on-stamp-green-container": {
+        "role": "primary",
+        "displayName": "On Stamp Green Container",
+        "canonical": "#07251A",
+        "theme": "light",
+        "tonalRamp": [
+          "#001007",
+          "#0E2B20",
+          "#2C493D",
+          "#4B695B",
+          "#6B8B7C",
+          "#8DAE9F",
+          "#B1D2C3",
+          "#D6F8E8"
+        ]
+      },
+      "rule-green-tab": {
+        "role": "secondary",
+        "displayName": "Rule-Green Tab",
+        "canonical": "#C9DCCF",
+        "theme": "light",
+        "tonalRamp": [
+          "#030E07",
+          "#1A2920",
+          "#37463C",
+          "#55665B",
+          "#76877C",
+          "#98AA9E",
+          "#BCCFC2",
+          "#E1F4E7"
+        ]
+      },
+      "on-rule-green-tab": {
+        "role": "secondary",
+        "displayName": "On Rule Green Tab",
+        "canonical": "#0F2A1D",
+        "theme": "light",
+        "tonalRamp": [
+          "#001006",
+          "#102B1E",
+          "#2E493B",
+          "#4C6959",
+          "#6D8A7A",
+          "#8FAE9C",
+          "#B3D2C0",
+          "#D7F8E5"
+        ]
+      },
+      "rule-strong": {
+        "role": "neutral",
+        "displayName": "Strong Rule",
+        "canonical": "#6A8175",
+        "theme": "light",
+        "tonalRamp": [
+          "#000F07",
+          "#162A20",
+          "#32483D",
+          "#51675C",
+          "#72897D",
+          "#94AC9F",
+          "#B7D0C3",
+          "#DCF6E8"
+        ]
+      },
+      "rule-hairline": {
+        "role": "neutral",
+        "displayName": "Hairline Rule",
+        "canonical": "#A9BDB0",
+        "theme": "light",
+        "tonalRamp": [
+          "#020F07",
+          "#192920",
+          "#36473C",
+          "#54665B",
+          "#75887C",
+          "#97AB9E",
+          "#BBCFC2",
+          "#E0F5E7"
+        ]
+      },
+      "board": {
+        "role": "neutral",
+        "displayName": "Ledger Board",
+        "canonical": "#0F1612",
+        "theme": "dark",
+        "tonalRamp": [
+          "#070D09",
+          "#202723",
+          "#3C443F",
+          "#5B645F",
+          "#7C857F",
+          "#9EA8A2",
+          "#C2CCC6",
+          "#E7F1EB"
+        ]
+      },
+      "board-slip": {
+        "role": "neutral",
+        "displayName": "Board Slip",
+        "canonical": "#18211C",
+        "theme": "dark",
+        "tonalRamp": [
+          "#060D09",
+          "#1E2822",
+          "#3B453F",
+          "#5A645E",
+          "#7A857F",
+          "#9DA8A2",
+          "#C1CDC6",
+          "#E6F2EB"
+        ]
+      },
+      "board-lowest": {
+        "role": "neutral",
+        "displayName": "Board Lowest",
+        "canonical": "#0B110E",
+        "theme": "dark",
+        "tonalRamp": [
+          "#070D0A",
+          "#202723",
+          "#3D4440",
+          "#5C635F",
+          "#7D8580",
+          "#9FA7A3",
+          "#C3CCC7",
+          "#E8F1EC"
+        ]
+      },
+      "board-low": {
+        "role": "neutral",
+        "displayName": "Board Low",
+        "canonical": "#141C17",
+        "theme": "dark",
+        "tonalRamp": [
+          "#060D09",
+          "#1F2722",
+          "#3C453F",
+          "#5A645E",
+          "#7B857F",
+          "#9EA8A1",
+          "#C1CCC5",
+          "#E7F2EA"
+        ]
+      },
+      "board-mid": {
+        "role": "neutral",
+        "displayName": "Board Mid",
+        "canonical": "#1A231E",
+        "theme": "dark",
+        "tonalRamp": [
+          "#060D09",
+          "#1E2822",
+          "#3B453F",
+          "#5A645E",
+          "#7A857F",
+          "#9DA8A2",
+          "#C1CDC6",
+          "#E6F2EB"
+        ]
+      },
+      "board-high": {
+        "role": "neutral",
+        "displayName": "Board High",
+        "canonical": "#222D27",
+        "theme": "dark",
+        "tonalRamp": [
+          "#050E09",
+          "#1D2822",
+          "#3A453F",
+          "#58655E",
+          "#79867F",
+          "#9BA9A1",
+          "#BFCDC5",
+          "#E4F3EA"
+        ]
+      },
+      "board-highest": {
+        "role": "neutral",
+        "displayName": "Board Highest",
+        "canonical": "#2A3630",
+        "theme": "dark",
+        "tonalRamp": [
+          "#040E09",
+          "#1D2822",
+          "#39453F",
+          "#58655E",
+          "#78867F",
+          "#9BA9A2",
+          "#BECDC6",
+          "#E4F3EB"
+        ]
+      },
+      "board-bright": {
+        "role": "neutral",
+        "displayName": "Board Bright",
+        "canonical": "#323E37",
+        "theme": "dark",
+        "tonalRamp": [
+          "#040E08",
+          "#1D2822",
+          "#39453E",
+          "#58655D",
+          "#79867E",
+          "#9BA9A1",
+          "#BFCDC5",
+          "#E4F3EA"
+        ]
+      },
+      "chalk": {
+        "role": "neutral",
+        "displayName": "Paper-Grey Chalk",
+        "canonical": "#DCE3DC",
+        "theme": "dark",
+        "tonalRamp": [
+          "#080D08",
+          "#212722",
+          "#3E443E",
+          "#5D635D",
+          "#7E847E",
+          "#A0A7A0",
+          "#C4CBC4",
+          "#EAF1EA"
+        ]
+      },
+      "chalk-faded": {
+        "role": "neutral",
+        "displayName": "Faded Chalk",
+        "canonical": "#A7B5AC",
+        "theme": "dark",
+        "tonalRamp": [
+          "#050E08",
+          "#1D2821",
+          "#39453E",
+          "#58655D",
+          "#79867E",
+          "#9BA9A0",
+          "#BFCDC4",
+          "#E4F3E9"
+        ]
+      },
+      "ledger-red-lifted": {
+        "role": "tertiary",
+        "displayName": "Ledger Red, Lifted",
+        "canonical": "#F2897D",
+        "theme": "dark",
+        "tonalRamp": [
+          "#2D0000",
+          "#510000",
+          "#751F1B",
+          "#9A423A",
+          "#C0635A",
+          "#E7867B",
+          "#FFAA9E",
+          "#FFCFC2"
+        ]
+      },
+      "ledger-red-container-dark": {
+        "role": "tertiary",
+        "displayName": "Ledger Red Container Dark",
+        "canonical": "#5E1712",
+        "theme": "dark",
+        "tonalRamp": [
+          "#290000",
+          "#4C0303",
+          "#6F2720",
+          "#93483F",
+          "#B8695F",
+          "#DF8B80",
+          "#FFAFA3",
+          "#FFD4C7"
+        ]
+      },
+      "on-ledger-red-container-dark": {
+        "role": "tertiary",
+        "displayName": "On Ledger Red Container Dark",
+        "canonical": "#FFDAD4",
+        "theme": "dark",
+        "tonalRamp": [
+          "#1A0403",
+          "#371D19",
+          "#563935",
+          "#785854",
+          "#9A7974",
+          "#BE9C96",
+          "#E4BFBA",
+          "#FFE5DF"
+        ]
+      },
+      "rule-green-lifted": {
+        "role": "secondary",
+        "displayName": "Rule-Green, Lifted",
+        "canonical": "#8DC9A6",
+        "theme": "dark",
+        "tonalRamp": [
+          "#001301",
+          "#003015",
+          "#0F4E32",
+          "#356F50",
+          "#579170",
+          "#79B592",
+          "#9DD9B6",
+          "#C2FFDB"
+        ]
+      },
+      "stamp-green-lifted": {
+        "role": "primary",
+        "displayName": "Stamp Green, Lifted",
+        "canonical": "#A9D5BB",
+        "theme": "dark",
+        "tonalRamp": [
+          "#001203",
+          "#022D1A",
+          "#234C36",
+          "#436C55",
+          "#648D76",
+          "#86B198",
+          "#A9D5BB",
+          "#CEFBE0"
+        ]
+      },
+      "on-stamp-green-lifted": {
+        "role": "primary",
+        "displayName": "On Stamp Green Lifted",
+        "canonical": "#0D2A1C",
+        "theme": "dark",
+        "tonalRamp": [
+          "#001005",
+          "#0F2C1D",
+          "#2C493A",
+          "#4B6959",
+          "#6C8B79",
+          "#8EAE9C",
+          "#B1D3BF",
+          "#D6F8E4"
+        ]
+      },
+      "stamp-green-container-dark": {
+        "role": "primary",
+        "displayName": "Stamp Green Container Dark",
+        "canonical": "#224333",
+        "theme": "dark",
+        "tonalRamp": [
+          "#001105",
+          "#0A2C1D",
+          "#294A3A",
+          "#486A58",
+          "#698C79",
+          "#8BAF9B",
+          "#AED3BF",
+          "#D3F9E4"
+        ]
+      },
+      "on-stamp-green-container-dark": {
+        "role": "primary",
+        "displayName": "On Stamp Green Container Dark",
+        "canonical": "#C4EBD3",
+        "theme": "dark",
+        "tonalRamp": [
+          "#001104",
+          "#092D1B",
+          "#284A37",
+          "#476A56",
+          "#688C77",
+          "#8AAF99",
+          "#AED4BD",
+          "#D2FAE1"
+        ]
+      },
+      "rule-green-tab-dark": {
+        "role": "secondary",
+        "displayName": "Rule-Green Tab (Board)",
+        "canonical": "#2A4537",
+        "theme": "dark",
+        "tonalRamp": [
+          "#001006",
+          "#102B1E",
+          "#2E493B",
+          "#4D695A",
+          "#6D8A7A",
+          "#8FAD9D",
+          "#B3D2C0",
+          "#D8F8E6"
+        ]
+      },
+      "on-rule-green-tab-dark": {
+        "role": "secondary",
+        "displayName": "On Rule Green Tab Dark",
+        "canonical": "#C9E8D5",
+        "theme": "dark",
+        "tonalRamp": [
+          "#001005",
+          "#112B1D",
+          "#2E493A",
+          "#4D6958",
+          "#6E8A79",
+          "#90AD9B",
+          "#B3D2BF",
+          "#D8F8E4"
+        ]
+      },
+      "rule-strong-dark": {
+        "role": "neutral",
+        "displayName": "Strong Rule (Board)",
+        "canonical": "#6F877A",
+        "theme": "dark",
+        "tonalRamp": [
+          "#000F07",
+          "#152A20",
+          "#32483C",
+          "#50675B",
+          "#71897C",
+          "#93AC9E",
+          "#B7D0C2",
+          "#DCF6E7"
+        ]
+      },
+      "rule-hairline-dark": {
+        "role": "neutral",
+        "displayName": "Hairline Rule (Board)",
+        "canonical": "#314539",
+        "theme": "dark",
+        "tonalRamp": [
+          "#010F06",
+          "#172A1F",
+          "#33473B",
+          "#52675A",
+          "#73897B",
+          "#95AC9D",
+          "#B8D0C1",
+          "#DDF6E6"
+        ]
+      }
+    },
+    "semanticColors": {
+      "moneyIn": {
+        "light": "{colors.ink}",
+        "dark": "{colors.chalk}"
+      },
+      "moneyOut": {
+        "light": "{colors.ledger-red}",
+        "dark": "{colors.ledger-red-lifted}"
+      },
+      "transfer": {
+        "light": "{colors.rule-green-ink}",
+        "dark": "{colors.rule-green-lifted}"
+      },
+      "rule": {
+        "light": "{colors.rule-hairline}",
+        "dark": "{colors.rule-hairline-dark}"
+      },
+      "ruleStrong": {
+        "light": "{colors.rule-green-ink}",
+        "dark": "{colors.rule-green-lifted}"
+      },
+      "slip": {
+        "light": "{colors.paper-slip}",
+        "dark": "{colors.board-slip}"
+      }
+    },
+    "typographyMeta": {
+      "display-small": {
+        "displayName": "Display Small",
+        "purpose": "Defined in the scale; not yet used by a screen."
+      },
+      "headline-medium": {
+        "displayName": "Headline Medium",
+        "purpose": "Converted amount on a cross-currency transfer slip."
+      },
+      "headline-small": {
+        "displayName": "Headline Small",
+        "purpose": "Empty-page headings."
+      },
+      "title-large": {
+        "displayName": "Title Large",
+        "purpose": "Top app bar titles, slip titles, the account slip's amount field."
+      },
+      "title-medium": {
+        "displayName": "Title Medium",
+        "purpose": "Account names in Accounts; currency selector code."
+      },
+      "title-small": {
+        "displayName": "Title Small",
+        "purpose": "Day heads (set SemiBold), archived toggle."
+      },
+      "body-large": {
+        "displayName": "Body Large",
+        "purpose": "Entry title, empty-page body, field text."
+      },
+      "body-medium": {
+        "displayName": "Body Medium",
+        "purpose": "Entry note, day nets."
+      },
+      "body-small": {
+        "displayName": "Body Small",
+        "purpose": "The account line under an entry; field notes."
+      },
+      "label-large": {
+        "displayName": "Label Large",
+        "purpose": "Buttons, tabs, segmented buttons."
+      },
+      "label-medium": {
+        "displayName": "Label Medium",
+        "purpose": "Navigation labels (Material default)."
+      },
+      "label-small": {
+        "displayName": "Label Small",
+        "purpose": "Material small labels."
+      },
+      "column-head": {
+        "displayName": "Column Head",
+        "purpose": "Tracked capitals heading a column or field, in rule-green."
+      },
+      "balance": {
+        "displayName": "Balance",
+        "purpose": "Head and account balances, right-aligned, FitWidth."
+      },
+      "amount": {
+        "displayName": "Amount",
+        "purpose": "An entry's figure in the money column."
+      },
+      "currency": {
+        "displayName": "Currency",
+        "purpose": "ISO code set after a figure on its baseline."
+      },
+      "slip-amount": {
+        "displayName": "Slip Amount",
+        "purpose": "The amount being written on the slip."
+      }
+    },
+    "shadows": [
+      {
+        "name": "stamp-rest",
+        "value": "Material elevation 2dp (pressed 1dp, focused 2dp, hovered 3dp)",
+        "purpose": "The ink stamp FAB only."
+      },
+      {
+        "name": "slip-flat",
+        "value": "tonalElevation 0dp",
+        "purpose": "Sheets and dialogs: depth by the lighter slip colour, not shadow."
+      }
+    ],
+    "rules": [
+      {
+        "name": "hairline",
+        "value": "1dp",
+        "purpose": "Row and column rules in Ledger.colors.rule."
+      },
+      {
+        "name": "double-rule",
+        "value": "1.5dp line + 2dp gap + 1dp line",
+        "purpose": "Under the ledger head, slip titles and page heads, in ruleStrong."
+      },
+      {
+        "name": "day-head-rule",
+        "value": "1dp",
+        "purpose": "Under each day head, in ruleStrong."
+      },
+      {
+        "name": "stamp-inset",
+        "value": "1dp square at 75% alpha, 46dp inside a 56dp stamp",
+        "purpose": "The rubber-stamp border on the FAB."
+      },
+      {
+        "name": "slip-grip",
+        "value": "36dp x 3dp, square",
+        "purpose": "Sheet drag handle in outline colour."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ink-easing",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Exponential ease-out for the rule-in and rolling figures."
+      },
+      {
+        "name": "rule-in",
+        "value": "560ms ink-easing",
+        "purpose": "New or edited entry: hairline draws start to end in ruleStrong, then rests as rule; figures fade 35%->100% and settle 6dp up."
+      },
+      {
+        "name": "figure-in",
+        "value": "240ms ink-easing, half-height slide + fade",
+        "purpose": "A changed balance digit arriving; direction follows rise or fall."
+      },
+      {
+        "name": "figure-out",
+        "value": "140ms, half-height slide + fade",
+        "purpose": "The old digit leaving."
+      },
+      {
+        "name": "row-placement",
+        "value": "tween 220ms",
+        "purpose": "Entry reorder in the ledger list; no insert/remove fade."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "instant cut when ANIMATOR_DURATION_SCALE == 0",
+        "purpose": "Rule-in snaps to 1, RollingFigures becomes plain text, row placement unanimated."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "rail",
+        "value": "600dp",
+        "purpose": "Navigation bar becomes a navigation rail."
+      },
+      {
+        "name": "page-cap",
+        "value": "840dp",
+        "purpose": "Max width of the ruled ledger block, centred."
+      },
+      {
+        "name": "head-column",
+        "value": "156dp-240dp",
+        "purpose": "Ledger head column width; scrolls at width/3.25 when columns at 156dp overflow."
+      },
+      {
+        "name": "money-column",
+        "value": "40% of inner width, max 200dp x fontScale",
+        "purpose": "Fixed right money column."
+      },
+      {
+        "name": "empty-page",
+        "value": "560dp",
+        "purpose": "Max width of an empty page's text block."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Ink Stamp FAB",
+      "kind": "button",
+      "refersTo": "ink-stamp-fab",
+      "description": "The screen's one primary action: a square-cut 56dp stamp with an inset 1dp border.",
+      "html": "<button class=\"ds-stamp\" aria-label=\"Add entry\"><span class=\"ds-stamp-inset\"><svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z\" fill=\"currentColor\"/></svg></span></button>",
+      "css": ".ds-stamp{width:56px;height:56px;border:none;border-radius:2px;background:#1F4535;color:#F5F8F2;display:grid;place-items:center;box-shadow:0 1px 2px rgba(0,0,0,.3),0 2px 6px rgba(0,0,0,.15);cursor:pointer;transition:box-shadow .2s cubic-bezier(.16,1,.3,1)} .ds-stamp-inset{width:46px;height:46px;border:1px solid rgba(245,248,242,.75);display:grid;place-items:center} .ds-stamp:hover{box-shadow:0 2px 3px rgba(0,0,0,.3),0 4px 8px rgba(0,0,0,.15)} .ds-stamp:active{box-shadow:0 1px 2px rgba(0,0,0,.3)} .ds-stamp:focus-visible{outline:2px solid #2A6448;outline-offset:2px}"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Filled stamp-green action, 2dp corners, 52dp tall; the slip's pinned Save.",
+      "html": "<button class=\"ds-btn-primary\">Save entry</button>",
+      "css": ".ds-btn-primary{min-height:52px;width:100%;max-width:360px;border:none;border-radius:2px;background:#1F4535;color:#F5F8F2;font:500 14px/20px Roboto, system-ui, sans-serif;letter-spacing:.02em;cursor:pointer;transition:filter .2s} .ds-btn-primary:hover{filter:brightness(1.12)} .ds-btn-primary:focus-visible{outline:2px solid #2A6448;outline-offset:2px} .ds-btn-primary:active{filter:brightness(.92)}"
+    },
+    {
+      "name": "Ruled Tabs",
+      "kind": "chip",
+      "refersTo": "ruled-tab",
+      "description": "Filter chips cut square: hairline border, tab-green fill and rule-green border when chosen.",
+      "html": "<div class=\"ds-tabs\"><button class=\"ds-tab ds-tab-on\" aria-pressed=\"true\">Daily card · EUR</button><button class=\"ds-tab\" aria-pressed=\"false\">Travel cash · USD</button><button class=\"ds-tab\" aria-pressed=\"false\">Yen savings · JPY</button></div>",
+      "css": ".ds-tabs{display:flex;flex-wrap:wrap;gap:4px 8px} .ds-tab{height:40px;padding:0 16px;border-radius:2px;border:1px solid #A9BDB0;background:transparent;color:#18201B;font:500 14px/20px Roboto, system-ui, sans-serif;letter-spacing:.02em;cursor:pointer} .ds-tab:hover{background:rgba(24,32,27,.06)} .ds-tab:focus-visible{outline:2px solid #2A6448;outline-offset:1px} .ds-tab-on{background:#C9DCCF;color:#0F2A1D;border-color:#2A6448}"
+    },
+    {
+      "name": "Ruled Text Field",
+      "kind": "input",
+      "refersTo": "ruled-text-field",
+      "description": "A written line: no fill, no side padding, outline underline that turns rule-green on focus; amounts right-aligned with a currency suffix.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-colhead\">Amount in EUR</span><span class=\"ds-field-line\"><input class=\"ds-field-input\" value=\"42.80\" inputmode=\"decimal\"><span class=\"ds-field-suffix\">EUR</span></span></label>",
+      "css": ".ds-field{display:block;max-width:360px;font-family:Roboto, system-ui, sans-serif} .ds-colhead{display:block;font:500 11px/16px Roboto, system-ui, sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#2A6448;margin-bottom:6px} .ds-field-line{display:flex;align-items:baseline;gap:6px;border-bottom:1px solid #6A8175;padding:8px 0} .ds-field-line:focus-within{border-bottom:2px solid #2A6448;padding-bottom:7px} .ds-field-input{flex:1;min-width:0;border:none;background:transparent;outline:none;text-align:right;font:400 34px/40px Roboto, system-ui, sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums lining-nums;color:#18201B;caret-color:#2A6448} .ds-field-suffix{font:500 11px/16px Roboto, system-ui, sans-serif;letter-spacing:.08em;color:#18201B}"
+    },
+    {
+      "name": "Ledger Head",
+      "kind": "custom",
+      "refersTo": "ledger-head-column",
+      "description": "Ruled account columns (156-240dp) with tracked-cap name, tabular balance and currency code, closed by the double rule.",
+      "html": "<div class=\"ds-head\"><div class=\"ds-head-col\"><span class=\"ds-colhead\">Daily card</span><span class=\"ds-bal\">3,331.80</span><span class=\"ds-code\">EUR</span></div><div class=\"ds-head-col\"><span class=\"ds-colhead\">Travel cash</span><span class=\"ds-bal\">289.25</span><span class=\"ds-code\">USD</span></div><div class=\"ds-head-col\"><span class=\"ds-colhead\">Shared card</span><span class=\"ds-bal ds-out\">−86.15</span><span class=\"ds-code\">EUR</span></div></div><div class=\"ds-double\"></div>",
+      "css": ".ds-head{display:flex;background:#E8EEE5;font-family:Roboto, system-ui, sans-serif} .ds-head-col{width:180px;min-width:156px;max-width:240px;padding:4px 12px 12px;display:flex;flex-direction:column;align-items:flex-end} .ds-head-col+.ds-head-col{border-left:1px solid #A9BDB0} .ds-colhead{align-self:stretch;font:500 11px/16px Roboto, system-ui, sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#2A6448;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .ds-bal{margin-top:6px;font:400 22px/28px Roboto, system-ui, sans-serif;letter-spacing:-.01em;font-variant-numeric:tabular-nums lining-nums;color:#18201B} .ds-out{color:#A61E1B} .ds-code{font:500 11px/16px Roboto, system-ui, sans-serif;letter-spacing:.08em;color:#46534B} .ds-double{height:2px;border-top:1.5px solid #2A6448;border-bottom:1px solid #2A6448}"
+    },
+    {
+      "name": "Day Section and Entry Rows",
+      "kind": "custom",
+      "refersTo": "entry-row",
+      "description": "Day head with net and strong rule; ruled entry rows with the fixed money column and its column rule.",
+      "html": "<div class=\"ds-day\"><div class=\"ds-row ds-dayhead\"><span class=\"ds-daylabel\">Today · Sat 12 Dec</span><span class=\"ds-money\"><span class=\"ds-net ds-out\">−61.30</span> <span class=\"ds-code2 ds-out\">EUR</span></span></div><button class=\"ds-row ds-entry\"><span class=\"ds-text\"><span class=\"ds-title\">Groceries</span><span class=\"ds-note\">Market, weekly shop</span><span class=\"ds-acct\">Daily card</span></span><span class=\"ds-money\"><span class=\"ds-amt ds-out\">−42.80</span> <span class=\"ds-code2 ds-out\">EUR</span></span></button><button class=\"ds-row ds-entry\"><span class=\"ds-text\"><span class=\"ds-title ds-tr\">Transfer → Travel cash</span><span class=\"ds-acct\">Daily card</span></span><span class=\"ds-money\"><span class=\"ds-amt ds-tr\">200.00</span> <span class=\"ds-code2 ds-tr\">EUR</span><br><span class=\"ds-amt ds-tr\">→ 216.40</span> <span class=\"ds-code2 ds-tr\">USD</span></span></button></div>",
+      "css": ".ds-day{max-width:840px;background:#E8EEE5;font-family:Roboto, system-ui, sans-serif;--money:160px} .ds-row{position:relative;display:flex;width:100%;padding:10px 16px;border:none;background:transparent;text-align:left;font:inherit;color:#18201B;border-bottom:1px solid #A9BDB0;box-sizing:border-box} .ds-row::before{content:'';position:absolute;top:0;bottom:0;right:calc(16px + var(--money) + 8px);border-left:1px solid #A9BDB0} .ds-dayhead{padding:20px 16px 6px;border-bottom-color:#2A6448} .ds-daylabel{flex:1;font:600 14px/20px Roboto, system-ui, sans-serif;letter-spacing:.01em} .ds-entry{min-height:56px;cursor:pointer} .ds-entry:hover{background:rgba(24,32,27,.04)} .ds-entry:focus-visible{outline:2px solid #2A6448;outline-offset:-2px} .ds-text{flex:1;display:flex;flex-direction:column;padding-right:16px} .ds-title{font:400 16px/22px Roboto, system-ui, sans-serif;letter-spacing:.01em} .ds-note{font:400 14px/20px Roboto, system-ui, sans-serif;color:#46534B;margin-top:2px} .ds-acct{font:400 12px/16px Roboto, system-ui, sans-serif;letter-spacing:.02em;color:#46534B;margin-top:2px} .ds-money{width:var(--money);text-align:right;font-variant-numeric:tabular-nums lining-nums} .ds-amt{font:500 16px/22px Roboto, system-ui, sans-serif} .ds-net{font:400 14px/20px Roboto, system-ui, sans-serif} .ds-code2{font:500 11px/16px Roboto, system-ui, sans-serif;letter-spacing:.08em;margin-left:4px} .ds-out{color:#A61E1B} .ds-tr{color:#2A6448}"
+    },
+    {
+      "name": "Slip Sheet",
+      "kind": "card",
+      "refersTo": "slip-sheet",
+      "description": "Bottom sheet as a lighter paper slip: 4dp top corners, square grip, no shadow, pinned primary action under a hairline.",
+      "html": "<div class=\"ds-slip\"><div class=\"ds-grip\"></div><div class=\"ds-slip-body\"><h3 class=\"ds-slip-title\">New entry</h3><div class=\"ds-slip-double\"></div><span class=\"ds-colhead\">Paid from</span><p class=\"ds-slip-text\">Fields go here, on the 16dp margin.</p></div><div class=\"ds-slip-foot\"><button class=\"ds-slip-save\">Save entry</button></div></div>",
+      "css": ".ds-slip{max-width:420px;background:#F5F8F2;color:#18201B;border-radius:4px 4px 0 0;font-family:Roboto, system-ui, sans-serif} .ds-grip{width:36px;height:3px;background:#6A8175;margin:10px auto 6px} .ds-slip-body{padding:0 16px 16px} .ds-slip-title{margin:4px 0 10px;font:500 22px/28px Roboto, system-ui, sans-serif} .ds-slip-double{height:2px;border-top:1.5px solid #2A6448;border-bottom:1px solid #2A6448;margin-bottom:20px} .ds-colhead{display:block;font:500 11px/16px Roboto, system-ui, sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#2A6448;margin-bottom:6px} .ds-slip-text{margin:0;font:400 14px/20px Roboto, system-ui, sans-serif;color:#46534B} .ds-slip-foot{border-top:1px solid #A9BDB0;padding:12px 16px} .ds-slip-save{width:100%;min-height:52px;border:none;border-radius:2px;background:#1F4535;color:#F5F8F2;font:500 14px/20px Roboto, system-ui, sans-serif;letter-spacing:.02em;cursor:pointer} .ds-slip-save:hover{filter:brightness(1.12)} .ds-slip-save:focus-visible{outline:2px solid #2A6448;outline-offset:2px}"
+    },
+    {
+      "name": "Navigation Bar",
+      "kind": "nav",
+      "refersTo": "navigation-bar",
+      "description": "Material navigation bar on the Low paper step with the tab-green indicator; a rail from 600dp.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item ds-nav-on\" href=\"#\" aria-current=\"page\"><span class=\"ds-nav-ind\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 3h11l3 3v15H5z M8 8h8 M8 12h8 M8 16h5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/></svg></span>Ledger</a><a class=\"ds-nav-item\" href=\"#\"><span class=\"ds-nav-ind\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"6\" width=\"18\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><path d=\"M15 12h3\" stroke=\"currentColor\" stroke-width=\"1.8\"/></svg></span>Accounts</a><a class=\"ds-nav-item\" href=\"#\"><span class=\"ds-nav-ind\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><path d=\"M12 4v8h8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/></svg></span>Budgets</a></nav>",
+      "css": ".ds-nav{display:flex;justify-content:space-around;background:#E2E9DF;padding:12px 0 16px;font:500 12px/16px Roboto, system-ui, sans-serif;letter-spacing:.04em} .ds-nav-item{display:flex;flex-direction:column;align-items:center;gap:4px;color:#46534B;text-decoration:none} .ds-nav-ind{width:64px;height:32px;border-radius:16px;display:grid;place-items:center} .ds-nav-item:hover .ds-nav-ind{background:rgba(24,32,27,.06)} .ds-nav-item:focus-visible{outline:2px solid #2A6448;outline-offset:2px} .ds-nav-on{color:#2A6448} .ds-nav-on .ds-nav-ind{background:#C9DCCF;color:#0F2A1D}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Ruled Cash Book",
+    "overview": "The app is a cash-book page, not a dashboard. The ledger screen opens on a head of balances, one ruled column per account, closed by a double rule. Under it the entries run as ruled lines grouped by day, with every figure in a fixed right-hand money column. Structure comes from 1dp rules, a double rule and small tracked capitals. There are no cards, tiles or hero numbers. Light theme is green-grey ledger paper in near-black ink. Dark theme is a green-black ledger board in paper-grey ink. Both share one red for money out and one rule-green for transfers and structure.\n\nThe density is that of an operating surface: a tight Material 3 scale (steps of 1.125 to 1.2), 56dp entry rows, a 16dp page margin, and nothing ornamental. Material 3 components are kept for behaviour and accessibility, then restyled in the ledger's terms. The FAB becomes a square ink stamp, the bottom sheet a paper slip, filter chips ruled tabs, and filled text fields plain ruled lines. Dynamic colour is off on purpose: the ink colours carry meaning, so the wallpaper must not overwrite them.\n\nThe signature moment is the **rule-in**. A newly written or edited entry draws its hairline from left to right in the stronger rule ink while its figures rise into place. The head balances change digit by digit without the column moving. With the system's \"Remove animations\" setting on, both become an instant cut.",
+    "keyCharacteristics": [
+      "Ruled lines and columns instead of containers: 1dp hairlines, a strong rule under each day head, a double rule under the ledger head.",
+      "Colour shows the direction of the money: ink for money in, ledger red with a typographic minus for money out, rule-green with an arrow for transfers.",
+      "Tabular lining figures right-aligned in a fixed money column. Figures shrink to fit and never wrap.",
+      "Small tracked capitals as column heads for account names, field labels and currency codes.",
+      "Square-cut corners, 2 to 4dp at most.",
+      "Depth from a lighter sheet of paper (the slip), not from shadow.",
+      "One motion grammar: an exponential ink ease, with an instant cut under reduced motion."
+    ],
+    "rules": [
+      {
+        "name": "The Ink Means Money Rule",
+        "body": "The colour of a figure says which way the money moved, and nothing else does. Money in is ink, money out is ledger red with a typographic minus (U+2212), and a transfer is rule-green with an arrow (→). Never colour a figure for decoration, and never show direction by colour alone. The sign or arrow is always there too.",
+        "section": "colors"
+      },
+      {
+        "name": "The Read-Through-Ledger Rule",
+        "body": "Screens read `Ledger.colors` and `MaterialTheme.colorScheme`, never raw colour constants, so light and dark stay paired.",
+        "section": "colors"
+      },
+      {
+        "name": "The No Wallpaper Rule",
+        "body": "Dynamic colour stays off. The paper, the board and the inks are the brand.",
+        "section": "colors"
+      },
+      {
+        "name": "The Fixed Column Rule",
+        "body": "Every figure is tabular, lining and right-aligned, so digits stand in columns. When a figure is too wide (large font scale, long balance), FitWidth scales it down from the right edge. It never wraps, clips or moves the column.",
+        "section": "typography"
+      },
+      {
+        "name": "The Column Head Rule",
+        "body": "A label that names a column or a field is a Column Head: 11sp, tracked, upper-cased, rule-green. It labels data that sits directly below it, the way a printed cash book heads its columns. It is not a free-floating section title.",
+        "section": "typography"
+      },
+      {
+        "name": "The Slip Not Lift Rule",
+        "body": "A surface that comes forward is a lighter sheet of paper, not a shadow. Sheets and dialogs use the `slip` colour at tonal elevation 0.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Square Cut Rule",
+        "body": "No corner is rounder than 4dp, and nothing is a pill. When a Material default is rounder, cut it.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "**Do** separate content with 1dp rules and column rules, and close a head with the double rule (1.5dp, 2dp gap, 1dp).",
+      "**Do** set every figure in tabular lining numerals, right-aligned in the money column, with the currency code small after it on the same baseline.",
+      "**Do** show money out in ledger red with a typographic minus (−), money in in ink, and transfers in rule-green with →.",
+      "**Do** read colours from `Ledger.colors` and `MaterialTheme.colorScheme` so that light and dark stay paired.",
+      "**Do** restyle Material components (FAB, sheet, chips, fields, segmented buttons) rather than replacing them, and keep their accessibility.",
+      "**Do** cap the ruled ledger block at 840dp and centre it on wide screens.",
+      "**Do** make every animation an instant cut when the system \"Remove animations\" setting is on.",
+      "**Do** give each figure group one spoken description and hide its individual characters from TalkBack."
+    ],
+    "donts": [
+      "**Don't** put a hero total-balance card over rounded transaction tiles. The ledger head and ruled rows replace both.",
+      "**Don't** round any corner beyond 4dp or use pill shapes.",
+      "**Don't** use a hyphen-minus for negative amounts. Use U+2212, which is as wide as a tabular digit.",
+      "**Don't** turn on dynamic colour.",
+      "**Don't** add shadows to show depth. Use the slip colour. The ink stamp is the one lifted element.",
+      "**Don't** let a figure wrap or push its column. Scale it with FitWidth.",
+      "**Don't** use red or rule-green for anything except money out, errors and destructive actions (red), or transfers and structure (green)."
+    ]
+  }
+}
