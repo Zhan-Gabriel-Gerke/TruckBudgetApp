@@ -256,6 +256,37 @@ class BudgetRepositoryTest {
     }
 
     @Test
+    fun restoreDeleted_restoresTheSameId_andRefusesDoubleRestore() = runTest {
+        val id = repo.upsert(budget(limit = 100_00))
+        val deleted = budget(limit = 100_00).copy(id = id)
+        assertTrue(repo.delete(id))
+
+        assertEquals(id, repo.restoreDeleted(deleted))
+
+        assertEquals(100_00L, db.monthlyBudgetDao().getById(id)!!.limitMinor)
+        assertThrows(IllegalStateException::class.java) {
+            kotlinx.coroutines.runBlocking { repo.restoreDeleted(deleted) }
+        }
+        assertEquals(1L, db.countRows("monthly_budgets"))
+    }
+
+    @Test
+    fun restoreDeleted_withANewerBudgetAtTheSameKey_keepsTheNewerBudget() = runTest {
+        val deletedId = repo.upsert(budget(limit = 100_00))
+        val deleted = budget(limit = 100_00).copy(id = deletedId)
+        assertTrue(repo.delete(deletedId))
+        val newerId = repo.upsert(budget(limit = 250_00))
+
+        assertThrows(IllegalStateException::class.java) {
+            kotlinx.coroutines.runBlocking { repo.restoreDeleted(deleted) }
+        }
+
+        assertEquals(newerId, db.monthlyBudgetDao().getByKey(1, "2026-12", "EUR")!!.id)
+        assertEquals(250_00L, db.monthlyBudgetDao().getById(newerId)!!.limitMinor)
+        assertEquals(1L, db.countRows("monthly_budgets"))
+    }
+
+    @Test
     fun upsert_returnsANewIdForANewBudget() = runTest {
         val id = repo.upsert(budget())
 

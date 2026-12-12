@@ -378,13 +378,37 @@ class BudgetsViewModelTest {
         val deleted = awaitState { it.editor == null && it.page.lines.isEmpty() && it.pendingUndo != null }
         val undo = deleted.pendingUndo!!
         assertEquals("Groceries", undo.categoryName)
+        assertEquals(id, undo.budget.id)
         assertEquals(100_00L, undo.budget.limitMinor)
 
         vm.undoDelete(undo.key)
 
         val restored = awaitState { it.page.lines.size == 1 && it.pendingUndo == null }
+        assertEquals(id, restored.page.lines.single().id)
         assertEquals(100_00L, restored.page.lines.single().limitMinor)
         assertEquals(GROCERIES, restored.page.lines.single().categoryId)
+    }
+
+    @Test
+    fun undo_withANewerBudgetAtTheSameKey_refusesAndKeepsTheNewerLimit() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR"))
+        val id = budgets.upsert(budget(GROCERIES, 100_00))
+        awaitState { it.page.lines.size == 1 }
+        vm.startEdit(id)
+        awaitState { it.editor != null }
+        vm.delete()
+        val undo = awaitState { it.pendingUndo != null }.pendingUndo!!
+        val newerId = budgets.upsert(budget(GROCERIES, 250_00))
+        awaitState { it.page.lines.firstOrNull()?.limitMinor == 250_00L }
+
+        vm.undoDelete(undo.key)
+
+        val state = awaitState { it.message != null }
+        assertEquals(BudgetsMessage.RestoreFailed, state.message!!.message)
+        assertEquals(newerId, state.page.lines.single().id)
+        assertEquals(250_00L, state.page.lines.single().limitMinor)
+        assertEquals(1L, db.countRows("monthly_budgets"))
     }
 
     @Test

@@ -448,6 +448,7 @@ class BudgetsViewModel @Inject constructor(
                         BudgetUndo(
                             key = nextKey++,
                             budget = MonthlyBudget(
+                                id = id,
                                 categoryId = categoryId,
                                 yearMonth = editor.month.toString(),
                                 currencyCode = editor.currencyCode,
@@ -476,8 +477,9 @@ class BudgetsViewModel @Inject constructor(
     // region undo and messages
 
     /**
-     * Writes the budget of offer [key] back as a new row for the same category, month and
-     * currency. If it is refused (its category was archived since), a message says so.
+     * Writes the budget of offer [key] back with its original id. If its category was archived or
+     * a newer budget took its category, month and currency, a message says the restore failed;
+     * the newer budget is never overwritten.
      */
     fun undoDelete(key: Long) {
         var offer: BudgetUndo? = null
@@ -488,7 +490,7 @@ class BudgetsViewModel @Inject constructor(
         val taken = offer ?: return
         viewModelScope.launch {
             try {
-                budgetRepository.upsert(taken.budget)
+                budgetRepository.restoreDeleted(taken.budget)
             } catch (_: RuntimeException) {
                 currentCoroutineContext().ensureActive()
                 post(BudgetsMessage.RestoreFailed)

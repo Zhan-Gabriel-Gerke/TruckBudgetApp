@@ -88,6 +88,38 @@ class BudgetRepository @Inject constructor(
         }
     }
 
+    /**
+     * Writes a just-deleted budget back with its original id, provided its natural key is still
+     * free. Unlike an id-zero [upsert], this never overwrites a newer budget created for the same
+     * category, month and currency while the undo offer was visible.
+     *
+     * @throws IllegalArgumentException If the row was never stored, its values are invalid, or
+     *   its category has since been archived.
+     * @throws IllegalStateException If its id or natural key is already occupied.
+     */
+    suspend fun restoreDeleted(deleted: MonthlyBudget): Long {
+        require(deleted.id != 0L) { "Only a stored budget can be restored" }
+        require(deleted.limitMinor > 0) { "Budget limit must be greater than 0" }
+        parseYearMonth(deleted.yearMonth)
+        require(CurrencyCodes.isValid(deleted.currencyCode)) {
+            "Unsupported currency code: ${deleted.currencyCode}"
+        }
+        return database.withTransaction {
+            check(budgetDao.getById(deleted.id) == null) { "Budget ${deleted.id} already exists" }
+            check(
+                budgetDao.getByKey(deleted.categoryId, deleted.yearMonth, deleted.currencyCode) == null
+            ) {
+                "A newer budget already covers this category, month and currency"
+            }
+            val category = categoryDao.getById(deleted.categoryId)
+            require(category != null && category.type == CategoryType.EXPENSE && !category.isArchived) {
+                "Budget category ${deleted.categoryId} is not an active expense category"
+            }
+            budgetDao.upsert(deleted.toEntity())
+            deleted.id
+        }
+    }
+
     /** @return `true` if a budget was deleted. */
     suspend fun delete(id: Long): Boolean = budgetDao.deleteById(id) > 0
 

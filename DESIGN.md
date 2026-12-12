@@ -327,7 +327,7 @@ The build is the record. These differences from the direction contract are delib
 - **Day head rule.** The contract asks for "one rule" under a day head. The build uses the strong rule-green ink there, a step heavier in colour than the entry hairlines. The money-column rule also runs through the day head.
 - **Day net colour.** A negative day net is ledger red. A positive day net is faded ink (body-medium), not full money-in ink, so the day total stays quieter than the entries.
 - **Navigation.** The contract names the Material navigation bar. From 600dp wide the build switches to a navigation rail in the same colours.
-- **Page cap scope.** The 840dp page cap applies only to the ledger screen and its top bar. Accounts and the placeholder pages run full width.
+- **Page cap scope.** The 840dp page cap applies to the ledger and Budgets screens and their top bars. Accounts runs full width.
 
 ### Known gaps (not rules)
 
@@ -373,7 +373,7 @@ A two-ink ledger palette, with red and rule-green as the only chromatic voices, 
 `ruleStrong` (rule-green ink) is a different colour from Material `outline` ("Strong Rule" grey-green). Use `ruleStrong` for structure and emphasis, and `outline` for control boundaries.
 
 ### Named Rules
-**The Ink Means Money Rule.** The colour of a figure says which way the money moved, and nothing else does. Money in is ink, money out is ledger red with a typographic minus (U+2212), and a transfer is rule-green with an arrow (→). Never colour a figure for decoration, and never show direction by colour alone. The sign or arrow is always there too.
+**The Ink Means Money Rule.** The colour of a figure says which way the money moved, and nothing else does. Money in is ink, money out is ledger red with a typographic minus (U+2212), and a transfer is rule-green with an arrow (→). Never colour a figure for decoration, and never show direction by colour alone. The sign or arrow is always there too. Budgets adds one explicit status exception: ledger red marks a category or month that is over budget. That state is also written as “Over” or “Over by” and, on the progress line, marked by an ink tick; it never depends on red alone. Ordinary spending and budget limits stay ink.
 
 **The Read-Through-Ledger Rule.** Screens read `Ledger.colors` and `MaterialTheme.colorScheme`, never raw colour constants, so light and dark stay paired.
 
@@ -472,6 +472,15 @@ Material's filter chip cut to 2dp corners and 40dp tall. Unselected tabs are tra
 
 ### Ruled text field
 A Material filled text field reduced to a written line. It has no fill, and the 16dp inner side padding is removed, so text and suffix sit on the page margin. The underline is `outline` when unfocused and `ruleStrong` when focused, and the cursor is `ruleStrong` (red on error). Amount fields are right-aligned with the currency code as a Currency-style suffix. Helper and error text goes below as a FieldNote (Body Small, 4dp top, red on error).
+
+### Month budget head
+The Budgets page opens with previous/next month controls and an optional return to “This month”, followed by ruled currency tabs only when active accounts use more than one currency. Three ruled columns—SPENT, BUDGETED and LEFT (or OVER)—summarize the selected month and currency. Figures are right-aligned and shrink to fit; the head closes with the double rule. Month and currency changes come from the single page state, and the current month follows the zone clock across midnight and month rollover.
+
+### Budget line
+One ruled line per expense-category limit. The left side has the category icon and name over a thin square progress line and a written remainder: “57.20 EUR left” or “Over by 18.50 EUR”. The fixed money column holds spent over the limit. Ordinary spending is ink; an over-budget line is full-width red with a small ink tick at the limit position and an explicit written overage. Each line is one click target and one TalkBack description. Add and edit use the same paper-slip grammar as transaction entry, with only eligible expense categories and strict minor-unit parsing.
+
+### Spending chart
+A flat category chart below the limits, not a dashboard tile: square faded-ink columns, hairline guidelines and a rule-green baseline. An over-budget category is red. At most six columns appear—the largest five and one summed “N more” column. Long labels truncate. Vico receives minor-unit `Long` values only at the drawing boundary; round axis steps and labels are calculated from `Long` values, never binary floating-point money. The whole chart has one spoken summary naming each category and amount, including over-budget status. Months without expenses use a written empty state instead of axes.
 
 ### Navigation
 The Material navigation bar (rail from 600dp) on the Low paper step, tonal elevation 0. The indicator is the tab green. The selected icon is on-tab and the selected label is `ruleStrong`. Destinations: Ledger, Accounts, Budgets, Settings.
