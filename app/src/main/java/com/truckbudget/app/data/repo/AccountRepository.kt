@@ -1,0 +1,76 @@
+package com.truckbudget.app.data.repo
+
+import androidx.room.withTransaction
+import com.truckbudget.app.data.db.AppDatabase
+import com.truckbudget.app.data.db.entity.AccountWithBalance
+import com.truckbudget.app.domain.model.Account
+import java.time.Clock
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+/** Accounts. They are archived, never deleted. */
+@Singleton
+class AccountRepository @Inject constructor(
+    private val database: AppDatabase,
+    private val clock: Clock,
+) {
+    private val accountDao = database.accountDao()
+
+    /** Active accounts with their live balance, oldest first. */
+    fun observeActiveWithBalance(): Flow<List<AccountWithBalance>> =
+        accountDao.observeActiveWithBalance()
+
+    /** Every account, archived ones included, oldest first. */
+    fun observeAll(): Flow<List<Account>> =
+        accountDao.observeAll().map { accounts -> accounts.map { it.toDomain() } }
+
+    suspend fun getById(id: Long): Account? = accountDao.getById(id)?.toDomain()
+
+    /**
+     * Inserts [account]. `created_at_utc` is taken from the clock unless the account carries a
+     * non-zero value.
+     *
+     * @return The id of the new account.
+     * @throws IllegalArgumentException If the name is blank or the currency is not ISO 4217.
+     */
+    suspend fun insert(account: Account): Long {
+        validate(account)
+        val createdAtUtc = if (account.createdAtUtc != 0L) account.createdAtUtc else clock.millis()
+        return accountDao.insert(account.copy(createdAtUtc = createdAtUtc).toEntity())
+    }
+
+    /**
+     * Overwrites the stored account with the same id, including its archived flag. The stored
+     * `created_at_utc` is always kept.
+     *
+     * @throws IllegalArgumentException If the name is blank or the currency is not ISO 4217.
+     * @throws IllegalStateException If no account has this id.
+     */
+    suspend fun update(account: Account) {
+        validate(account)
+        database.withTransaction {
+            val stored = checkNotNull(accountDao.getById(account.id)) {
+                "Account ${account.id} does not exist"
+            }
+            accountDao.update(account.copy(createdAtUtc = stored.createdAtUtc).toEntity())
+        }
+    }
+
+    /**
+     * Archives the account; it and its history stay in the database.
+     *
+     * @throws IllegalStateException If no account has this id.
+     */
+    suspend fun archive(id: Long) {
+        check(accountDao.setArchived(id, archived = true) == 1) { "Account $id does not exist" }
+    }
+
+    private fun validate(account: Account) {
+        require(account.name.isNotBlank()) { "Account name must not be blank" }
+        require(CurrencyCodes.isValid(account.currencyCode)) {
+            "Unknown ISO 4217 currency code: ${account.currencyCode}"
+        }
+    }
+}
