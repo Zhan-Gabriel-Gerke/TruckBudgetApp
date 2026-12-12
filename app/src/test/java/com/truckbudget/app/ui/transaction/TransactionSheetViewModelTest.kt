@@ -15,6 +15,8 @@ import com.truckbudget.app.domain.service.MoneyParseError
 import com.truckbudget.app.domain.service.ValidationReason
 import com.truckbudget.app.ui.MainDispatcherRule
 import com.truckbudget.app.ui.common.messageRes
+import com.truckbudget.app.ui.ledger.LedgerMessage
+import com.truckbudget.app.ui.ledger.LedgerNotices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -47,6 +49,7 @@ class TransactionSheetViewModelTest {
     private lateinit var categories: CategoryRepository
     private lateinit var transactions: TransactionRepository
     private lateinit var vm: TransactionSheetViewModel
+    private val notices = LedgerNotices()
 
     private var eur = 0L
     private var eur2 = 0L
@@ -64,7 +67,7 @@ class TransactionSheetViewModelTest {
         eur2 = accounts.insert(account("Euro cash", "EUR", createdAt = 2))
         usd = accounts.insert(account("Dollar card", "USD", createdAt = 3))
         jpy = accounts.insert(account("Yen cash", "JPY", createdAt = 4))
-        vm = TransactionSheetViewModel(accounts, categories, transactions, clock)
+        vm = TransactionSheetViewModel(accounts, categories, transactions, clock, notices)
     }
 
     @After
@@ -568,6 +571,79 @@ class TransactionSheetViewModelTest {
         assertFalse(state.isSaving)
         assertEquals("", state.amountInput)
         assertEquals(1, storedFeed().size)
+    }
+
+    @Test
+    fun aDeleteFinishingAfterDismiss_stillQueuesItsUndo() = runTest {
+        subscribe()
+        val id = transactions.insert(expense(4_20))
+        vm.openEdit(id)
+        awaitState { it.editingId == id && !it.isLoading }
+        val stored = transactions.getById(id)!!
+
+        vm.delete()
+        vm.dismiss()
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000) { while (notices.undos.value.isEmpty()) delay(10) }
+        }
+
+        assertEquals(listOf(stored), notices.undos.value.map { it.transaction })
+        assertNull(transactions.getById(id))
+        assertFalse(vm.uiState.value.isOpen)
+    }
+
+    @Test
+    fun aDeleteOnAnOpenSlip_queuesItsUndo_andClosesTheSlip() = runTest {
+        subscribe()
+        val id = transactions.insert(expense(4_20))
+        vm.openEdit(id)
+        awaitState { it.editingId == id && !it.isLoading }
+
+        vm.delete()
+
+        assertTrue(awaitState { it.outcome != null }.outcome is SlipOutcome.Deleted)
+        assertEquals(id, notices.undos.value.single().transaction.id)
+    }
+
+    @Test
+    fun aSaveFailingAfterDismiss_becomesALedgerMessage() = runTest {
+        subscribe()
+        openNew()
+        vm.onAmountChange("12.50")
+        vm.onCategoryChange(GROCERIES)
+        // The slip checks the account itself but leaves the category to the repository.
+        categories.archive(GROCERIES)
+        awaitState { state -> state.categories.none { it.id == GROCERIES } }
+
+        vm.save()
+        vm.dismiss()
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000) { while (notices.messages.value.isEmpty()) delay(10) }
+        }
+
+        assertEquals(
+            listOf(LedgerMessage.SaveFailed(ValidationReason.CATEGORY_ARCHIVED)),
+            notices.messages.value,
+        )
+        assertTrue(storedFeed().isEmpty())
+        val state = vm.uiState.value
+        assertFalse(state.isOpen)
+        assertNull(state.validationError)
+    }
+
+    @Test
+    fun aSaveFailingOnAnOpenSlip_staysOnTheSlip() = runTest {
+        subscribe()
+        openNew()
+        vm.onAmountChange("12.50")
+        vm.onCategoryChange(GROCERIES)
+        categories.archive(GROCERIES)
+        awaitState { state -> state.categories.none { it.id == GROCERIES } }
+
+        vm.save()
+
+        assertEquals(ValidationReason.CATEGORY_ARCHIVED, awaitState { it.validationError != null }.validationError)
+        assertTrue(notices.messages.value.isEmpty())
     }
 
     /** Gives a dropped load or save time to land, in real time, before the state is checked. */

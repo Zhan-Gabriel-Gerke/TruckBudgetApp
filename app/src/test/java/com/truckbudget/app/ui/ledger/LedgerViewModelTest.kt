@@ -15,7 +15,11 @@ import com.truckbudget.app.time.LocalDays
 import com.truckbudget.app.ui.MainDispatcherRule
 import com.truckbudget.app.ui.common.restoreFailedRes
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceTimeBy
@@ -46,13 +50,15 @@ class LedgerViewModelTest {
     /** "Today" as the test sets it; the production ticker moves it at local midnight. */
     private val today = MutableStateFlow(LocalDate.of(2026, 12, 12))
 
+    private val notices = LedgerNotices()
+
     @Before
     fun setUp() {
         db = DbTestSupport.inMemoryDatabase()
         val clock = DbTestSupport.fixedClock()
         accounts = AccountRepository(db, clock)
         transactions = TransactionRepository(db, clock)
-        vm = LedgerViewModel(accounts, transactions, LocalDays { today })
+        vm = LedgerViewModel(accounts, transactions, LocalDays { today }, notices)
     }
 
     @After
@@ -130,48 +136,93 @@ class LedgerViewModelTest {
         assertEquals(listOf(CurrencyAmount("USD", 25_00)), state.days[2].nets)
     }
 
+    /** Inserts and deletes an expense, queuing its undo offer as the slip does. */
+    private suspend fun deleteExpense(account: Long, amount: Long): Transaction {
+        val id = transactions.insert(expense(account, amount, day(2026, 12, 12)))
+        val deleted = transactions.getById(id)!!
+        transactions.deleteById(id)
+        notices.offerUndo(deleted)
+        return deleted
+    }
+
     @Test
-    fun undoDelete_writesTheEntryBackInItsPlace() = runTest {
+    fun undoDelete_writesTheEntryBackWithItsIdAndPlace() = runTest {
         backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
         val eur = accounts.insert(account("Card", "EUR"))
         val id = transactions.insert(expense(eur, 7_00, day(2026, 12, 12)).copy(createdAtUtc = 1_234))
         val deleted = transactions.getById(id)!!
         transactions.deleteById(id)
-        vm.uiState.awaitValue { it.hasAccounts && !it.hasEntries }
-        vm.onEntryDeleted(deleted)
-        assertEquals(deleted, vm.uiState.awaitValue { it.pendingUndo != null }.pendingUndo)
+        notices.offerUndo(deleted)
+        val offer = vm.uiState.awaitValue { it.undo != null && !it.hasEntries }.undo!!
+        assertEquals(deleted, offer.transaction)
 
-        vm.undoDelete()
+        vm.undoDelete(offer.key)
 
-        // A lagging emission may still show the deleted row; wait for the re-inserted one.
-        val state = vm.uiState.awaitValue { s -> s.days.flatMap { it.entries }.any { it.id != id } }
-        val row = state.days.single().entries.single()
-        assertEquals(7_00L, row.amountMinor)
-        assertTrue(transactions.getById(row.id)!!.createdAtUtc == 1_234L)
-        assertNull(state.pendingUndo)
+        val state = vm.uiState.awaitValue { it.hasEntries }
+        assertEquals(id, state.days.single().entries.single().id)
+        assertEquals(deleted, transactions.getById(id))
+        assertNull(state.undo)
         assertNull(state.message)
     }
 
     @Test
-    fun theUndoOffer_survivesLeavingTheScreen_untilItIsTakenOrLetGo() = runTest {
+    fun twoDeletes_queueTwoOffers_andBothCanBeUndone() = runTest {
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        val eur = accounts.insert(account("Card", "EUR"))
+        val a = deleteExpense(eur, 1_00)
+        val b = deleteExpense(eur, 2_00)
+
+        val first = vm.uiState.awaitValue { it.undo != null && it.queuedUndos == 1 }
+        assertEquals(a, first.undo!!.transaction)
+        vm.undoDelete(first.undo!!.key)
+
+        val second = vm.uiState.awaitValue { it.undo?.transaction == b }
+        assertEquals(0, second.queuedUndos)
+        vm.undoDelete(second.undo!!.key)
+
+        val state = vm.uiState.awaitValue { s -> s.days.sumOf { it.entries.size } == 2 }
+        assertEquals(setOf(a.id, b.id), state.days.flatMap { it.entries }.map { it.id }.toSet())
+        assertNull(state.undo)
+    }
+
+    @Test
+    fun queuedOffers_surviveLeavingTheScreen_untilEachIsTakenOrLetGo() = runTest {
         val screen = backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
         val eur = accounts.insert(account("Card", "EUR"))
-        val id = transactions.insert(expense(eur, 7_00, day(2026, 12, 12)))
-        val deleted = transactions.getById(id)!!
-        transactions.deleteById(id)
-        vm.onEntryDeleted(deleted)
-        vm.uiState.awaitValue { it.pendingUndo != null }
+        val a = deleteExpense(eur, 1_00)
+        val b = deleteExpense(eur, 2_00)
+        vm.uiState.awaitValue { it.undo != null && it.queuedUndos == 1 }
 
         // Another tab: the ledger screen stops collecting, longer than the sharing timeout.
         screen.cancel()
         advanceTimeBy(10_000)
         backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
 
-        assertEquals(deleted, vm.uiState.awaitValue { !it.isLoading }.pendingUndo)
-        vm.dismissUndo()
-        assertNull(vm.uiState.awaitValue { it.pendingUndo == null }.pendingUndo)
-        vm.undoDelete()
-        assertEquals(0L, transactions.observeFeed().first().size.toLong())
+        val back = vm.uiState.awaitValue { !it.isLoading }
+        assertEquals(a, back.undo!!.transaction)
+        assertEquals(1, back.queuedUndos)
+        vm.dismissUndo(back.undo!!.key)
+        val next = vm.uiState.awaitValue { it.undo?.transaction == b }
+        vm.dismissUndo(next.undo!!.key)
+        assertNull(vm.uiState.awaitValue { it.undo == null }.undo)
+        assertTrue(transactions.observeFeed().first().isEmpty())
+    }
+
+    @Test
+    fun undo_ofAnEntryOnAnAccountArchivedSince_succeeds() = runTest {
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        val eur = accounts.insert(account("Card", "EUR"))
+        val deleted = deleteExpense(eur, 7_00)
+        accounts.archive(eur)
+        val offer = vm.uiState.awaitValue { it.undo != null }.undo!!
+
+        vm.undoDelete(offer.key)
+
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000) { while (transactions.getById(deleted.id) == null) delay(10) }
+        }
+        assertEquals(deleted, transactions.getById(deleted.id))
+        assertNull(vm.uiState.value.message)
     }
 
     @Test
@@ -181,16 +232,18 @@ class LedgerViewModelTest {
         val id = transactions.insert(expense(eur, 7_00, day(2026, 12, 12)))
         val deleted = transactions.getById(id)!!
         transactions.deleteById(id)
-        accounts.archive(eur)
-        vm.onEntryDeleted(deleted)
+        // Archived references the row had always pass on restore; only a rule that the row
+        // itself breaks refuses it. An expense on an income category is one.
+        notices.offerUndo(deleted.copy(categoryId = 15))
+        val offer = vm.uiState.awaitValue { it.undo != null }.undo!!
 
-        vm.undoDelete()
+        vm.undoDelete(offer.key)
 
         val state = vm.uiState.awaitValue { it.message != null }
         val message = state.message as LedgerMessage.RestoreFailed
-        assertEquals(ValidationReason.ACCOUNT_ARCHIVED, message.reason)
-        assertEquals(R.string.entry_restore_failed_account_archived, message.reason.restoreFailedRes)
-        assertNull(state.pendingUndo)
+        assertEquals(ValidationReason.CATEGORY_TYPE_MISMATCH, message.reason)
+        assertEquals(R.string.entry_restore_failed, message.reason.restoreFailedRes)
+        assertNull(state.undo)
         assertTrue(transactions.observeFeed().first().isEmpty())
         vm.consumeMessage()
         assertNull(vm.uiState.awaitValue { it.message == null }.message)

@@ -41,8 +41,9 @@ fun AccountsRoute(
         }
     }
 
-    // The undo offer is held by the view model. Leaving the tab cancels this snackbar without
-    // answering it, so the offer is shown again on return; only a timeout or swipe lets it go.
+    // Undo offers queue in the view model, oldest first, one snackbar at a time. Leaving the tab
+    // cancels the snackbar without answering it, so the offer is shown again on return; only
+    // Undo, a timeout or a swipe takes it off the queue, and then the next one shows.
     LaunchedEffect(state.pendingUndo) {
         val pending = state.pendingUndo ?: return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
@@ -51,9 +52,9 @@ fun AccountsRoute(
             duration = SnackbarDuration.Long,
         )
         if (result == SnackbarResult.ActionPerformed) {
-            viewModel.undoArchive()
+            viewModel.undoArchive(pending.accountId)
         } else {
-            viewModel.dismissArchiveUndo()
+            viewModel.dismissArchiveUndo(pending.accountId)
         }
     }
 

@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.truckbudget.app.R
+import com.truckbudget.app.ui.common.messageRes
 import com.truckbudget.app.ui.common.restoreFailedRes
 import com.truckbudget.app.ui.transaction.SlipActions
 import com.truckbudget.app.ui.transaction.SlipOutcome
@@ -45,10 +46,8 @@ fun LedgerRoute(
                 ruleInId = outcome.transactionId
                 sheetViewModel.consumeOutcome()
             }
-            is SlipOutcome.Deleted -> {
-                sheetViewModel.consumeOutcome()
-                ledgerViewModel.onEntryDeleted(outcome.transaction)
-            }
+            // The undo offer is already queued in LedgerNotices; the slip just closes.
+            is SlipOutcome.Deleted -> sheetViewModel.consumeOutcome()
             SlipOutcome.EntryMissing -> {
                 sheetViewModel.consumeOutcome()
                 // Its own scope: consuming the outcome restarts this effect.
@@ -59,19 +58,21 @@ fun LedgerRoute(
         }
     }
 
-    // The undo offer is held by the view model. Leaving the tab cancels this snackbar without
-    // answering it, so the offer is shown again on return; only a timeout or swipe lets it go.
-    LaunchedEffect(state.pendingUndo) {
-        if (state.pendingUndo == null) return@LaunchedEffect
+    // Undo offers queue outside the screen, oldest first, one snackbar at a time. Leaving the
+    // tab cancels the snackbar without answering it, so the offer is shown again on return;
+    // only Undo, a timeout or a swipe takes it off the queue, and then the next one shows.
+    val undoKey = state.undo?.key
+    LaunchedEffect(undoKey) {
+        if (undoKey == null) return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
             message = resources.getString(R.string.entry_deleted),
             actionLabel = resources.getString(R.string.action_undo),
             duration = SnackbarDuration.Long,
         )
         if (result == SnackbarResult.ActionPerformed) {
-            ledgerViewModel.undoDelete()
+            ledgerViewModel.undoDelete(undoKey)
         } else {
-            ledgerViewModel.dismissUndo()
+            ledgerViewModel.dismissUndo(undoKey)
         }
     }
 
@@ -82,6 +83,11 @@ fun LedgerRoute(
             when (message) {
                 is LedgerMessage.RestoreFailed ->
                     snackbarHostState.showSnackbar(resources.getString(message.reason.restoreFailedRes))
+                is LedgerMessage.SaveFailed -> snackbarHostState.showSnackbar(
+                    message.reason?.let { reason ->
+                        resources.getString(R.string.entry_save_failed, resources.getString(reason.messageRes))
+                    } ?: resources.getString(R.string.entry_save_failed_unexpected),
+                )
             }
         }
     }

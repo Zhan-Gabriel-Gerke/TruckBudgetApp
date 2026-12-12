@@ -51,16 +51,23 @@ object MoneyFormat {
         BigDecimal.valueOf(minor, CurrencyScale.scaleOf(currencyCode)).toPlainString()
 
     /**
-     * The currency's spoken name for TalkBack, in the plural form the locale's rules pick for the
-     * amount ("euro"/"euros", or Polish "złote"/"złotych"); falls back to the code.
+     * The currency's spoken name for TalkBack, in the plural form CLDR picks for the number as
+     * shown. A currency with minor units is always shown with fraction digits ("1.00"), and CLDR
+     * gives such numbers the "other" form ("1.00 euros"). A currency without them is shown as a
+     * whole count, whose form the locale's rules pick ("1 yen", Polish "2 jeny", "5 jenów").
+     * Falls back to the code.
      */
     fun spokenCurrency(minor: Long, currencyCode: String, locale: Locale = Locale.getDefault()): String =
         runCatching {
             val uLocale = ULocale.forLocale(locale)
-            val amount = BigDecimal.valueOf(minor, CurrencyScale.scaleOf(currencyCode)).abs()
-            // Only a key for the plural category, never stored or summed: API 26's PluralRules
-            // takes a double. Whole amounts, the common case, convert exactly.
-            val pluralCount = PluralRules.forLocale(uLocale).select(amount.toDouble())
+            val pluralCount = if (CurrencyScale.scaleOf(currencyCode) > 0) {
+                PluralRules.KEYWORD_OTHER
+            } else {
+                // A plural key only, never money: API 26's PluralRules takes a double, and a
+                // whole-unit count converts exactly up to 2^53 (beyond that every locale says
+                // "other" or "many" anyway). BigDecimal keeps Long.MIN_VALUE's size intact.
+                PluralRules.forLocale(uLocale).select(BigDecimal.valueOf(minor).abs().toDouble())
+            }
             Currency.getInstance(currencyCode)
                 .getName(uLocale, Currency.PLURAL_LONG_NAME, pluralCount, null)
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: currencyCode

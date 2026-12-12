@@ -1,0 +1,68 @@
+package com.truckbudget.app.ui.ledger
+
+import com.truckbudget.app.domain.model.Transaction
+import com.truckbudget.app.domain.service.ValidationReason
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/** One deleted entry that can still be written back. [key] tells offers apart. */
+data class EntryUndo(val key: Long, val transaction: Transaction)
+
+/** One-off notices from the ledger, shown in a snackbar. */
+sealed interface LedgerMessage {
+    /** An undo was refused by the repository; [reason] is its verdict, if it gave one. */
+    data class RestoreFailed(val reason: ValidationReason?) : LedgerMessage
+
+    /**
+     * A save finished failing after its slip had been closed, so the slip could not show it.
+     * [reason] is the repository's verdict, or `null` for an unexpected failure.
+     */
+    data class SaveFailed(val reason: ValidationReason?) : LedgerMessage
+}
+
+/**
+ * What the ledger still owes the person: undo offers for deleted entries, first in first out,
+ * and one-off messages. It outlives any slip session and any screen, so a delete or a failed
+ * save that finishes after its slip closed (or while another tab is showing) is not lost.
+ */
+@Singleton
+class LedgerNotices @Inject constructor() {
+
+    private val nextKey = java.util.concurrent.atomic.AtomicLong(1)
+    private val undoQueue = MutableStateFlow<List<EntryUndo>>(emptyList())
+    private val messageQueue = MutableStateFlow<List<LedgerMessage>>(emptyList())
+
+    /** Pending undo offers, oldest first. */
+    val undos: StateFlow<List<EntryUndo>> = undoQueue.asStateFlow()
+
+    /** Messages not yet shown, oldest first. */
+    val messages: StateFlow<List<LedgerMessage>> = messageQueue.asStateFlow()
+
+    /** Queues an undo offer for [deleted]. */
+    fun offerUndo(deleted: Transaction) {
+        val offer = EntryUndo(nextKey.getAndIncrement(), deleted)
+        undoQueue.update { it + offer }
+    }
+
+    /** Removes the offer [key] and returns its entry, or `null` if it was already taken. */
+    fun takeUndo(key: Long): Transaction? {
+        var taken: Transaction? = null
+        undoQueue.update { queue ->
+            taken = queue.firstOrNull { it.key == key }?.transaction
+            queue.filterNot { it.key == key }
+        }
+        return taken
+    }
+
+    /** Lets the offer [key] go; its entry stays deleted. */
+    fun dismissUndo(key: Long) = undoQueue.update { queue -> queue.filterNot { it.key == key } }
+
+    fun post(message: LedgerMessage) = messageQueue.update { it + message }
+
+    /** The oldest message has been shown. */
+    fun consumeMessage() = messageQueue.update { it.drop(1) }
+}

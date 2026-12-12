@@ -78,6 +78,29 @@ class TransactionRepository @Inject constructor(
         transactionDao.update(valid.copy(createdAtUtc = existing.createdAtUtc).toEntity())
     }
 
+    /**
+     * Writes a just-deleted transaction back exactly as it was: same id, same `created_at_utc`,
+     * so it returns to its place in the feed. It is validated like an update against the row it
+     * was, so archived references the row already had still pass; anything else that has since
+     * become invalid is refused. A same-currency transfer whose `targetAmountMinor` equals
+     * `amountMinor` is stored with `null`, as on every write.
+     *
+     * @return The restored transaction's id, which is [deleted]'s.
+     * @throws IllegalArgumentException If [deleted] was never stored (`id == 0`).
+     * @throws IllegalStateException If a transaction with that id exists, e.g. on a double restore.
+     * @throws InvalidTransactionException If the row breaks a validation rule now.
+     */
+    suspend fun restoreDeleted(deleted: Transaction): Long {
+        require(deleted.id != 0L) { "Only a stored transaction can be restored" }
+        return database.withTransaction {
+            check(transactionDao.getById(deleted.id) == null) {
+                "Transaction ${deleted.id} already exists"
+            }
+            val valid = validate(deleted, existing = deleted)
+            transactionDao.insert(valid.toEntity())
+        }
+    }
+
     /** @return `true` if a transaction was deleted. */
     suspend fun deleteById(id: Long): Boolean = transactionDao.deleteById(id) > 0
 

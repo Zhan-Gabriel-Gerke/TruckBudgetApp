@@ -3,6 +3,7 @@ package com.truckbudget.app.ui.navigation
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.only
@@ -63,13 +64,14 @@ internal enum class TopLevelDestination(
 
 /**
  * Beside the rail there is no bottom bar, so nothing else keeps a page's FAB and snackbars clear
- * of the gesture or 3-button bar, a taskbar, or a cut-out on the far side. Pages still take the
- * top (status bar) inset in their own top app bars, and the rail takes the start side.
+ * of the gesture or 3-button bar, a taskbar, or a cut-out on the far side. The rail has already
+ * padded the start side, so that inset is consumed here and a page's top app bar does not pad a
+ * left cut-out a second time. Pages still take the top (status bar) inset themselves.
  */
 @Composable
-internal fun Modifier.railPageInsets(): Modifier = windowInsetsPadding(
-    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End),
-)
+internal fun Modifier.railPageInsets(): Modifier = this
+    .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
+    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
 
 /** Width from which the navigation bar becomes a navigation rail (Material's medium class). */
 private val RailFromWidth = 600.dp

@@ -420,6 +420,77 @@ class TransactionRepositoryTest {
         assertNull(repo.getById(id))
     }
 
+    @Test
+    fun restoreDeleted_writesTheRowBackWithItsIdAndCreatedAt() = runTest {
+        clock.advanceMillis(5_000)
+        val id = repo.insert(expense(eur, 100, category = 2).copy(note = "lunch"))
+        repo.insert(expense(eur, 200)) // Takes the next id, so a fresh insert could not reuse it.
+        val deleted = repo.getById(id)!!
+        repo.deleteById(id)
+        clock.advanceMillis(60_000)
+
+        assertEquals(id, repo.restoreDeleted(deleted))
+
+        assertEquals(deleted, repo.getById(id))
+        assertEquals(2L, db.countRows("transactions"))
+    }
+
+    @Test
+    fun restoreDeleted_acceptsTheArchivedReferencesTheRowAlreadyHad() = runTest {
+        val expenseId = repo.insert(expense(eur, 100, category = 2))
+        val transferId = repo.insert(transfer(from = eur, to = eur2, amount = 100))
+        val expense = repo.getById(expenseId)!!
+        val transfer = repo.getById(transferId)!!
+        repo.deleteById(expenseId)
+        repo.deleteById(transferId)
+        accounts.archive(eur)
+        accounts.archive(eur2)
+        categories.archive(2)
+
+        repo.restoreDeleted(expense)
+        repo.restoreDeleted(transfer)
+
+        assertEquals(expense, repo.getById(expenseId))
+        assertEquals(transfer, repo.getById(transferId))
+    }
+
+    @Test
+    fun restoreDeleted_twice_throwsIllegalStateException_andKeepsOneRow() = runTest {
+        val id = repo.insert(expense(eur, 100))
+        val deleted = repo.getById(id)!!
+        repo.deleteById(id)
+        repo.restoreDeleted(deleted)
+
+        try {
+            repo.restoreDeleted(deleted)
+            fail("Expected IllegalStateException")
+        } catch (expected: IllegalStateException) {
+            // Expected.
+        }
+        assertEquals(1L, db.countRows("transactions"))
+    }
+
+    @Test
+    fun restoreDeleted_stillRejectsWhatIsInvalidNow() = runTest {
+        val id = repo.insert(expense(eur, 100, category = 2))
+        val deleted = repo.getById(id)!!
+        repo.deleteById(id)
+
+        try {
+            repo.restoreDeleted(deleted.copy(amountMinor = 0))
+            fail("Expected InvalidTransactionException")
+        } catch (expected: InvalidTransactionException) {
+            assertEquals(ValidationReason.AMOUNT_NOT_POSITIVE, expected.reason)
+        }
+        try {
+            repo.restoreDeleted(deleted.copy(id = 0))
+            fail("Expected IllegalArgumentException")
+        } catch (expected: IllegalArgumentException) {
+            // Expected: never stored.
+        }
+        assertEquals(0L, db.countRows("transactions"))
+    }
+
     // endregion
 
     // region feed

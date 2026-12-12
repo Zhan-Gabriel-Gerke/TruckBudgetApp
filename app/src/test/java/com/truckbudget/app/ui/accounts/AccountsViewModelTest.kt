@@ -203,15 +203,21 @@ class AccountsViewModelTest {
         assertNull(state.message)
     }
 
+    /** Opens the form on [id], asks to archive it and confirms, as the screen does. */
+    private suspend fun archiveFromTheForm(id: Long) {
+        vm.startEdit(id)
+        awaitState { it.editor?.id == id }
+        vm.requestArchive()
+        awaitState { it.archiveCandidate?.id == id }
+        vm.confirmArchive()
+        awaitState { it.editor == null && it.archiveCandidate == null }
+    }
+
     @Test
     fun theArchiveUndo_survivesLeavingTheScreen_andBringsTheAccountBack() = runTest {
         val screen = backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
         val id = accounts.insert(account("Old card", "EUR"))
-        vm.startEdit(id)
-        awaitState { it.editor?.id == id }
-        vm.requestArchive()
-        awaitState { it.archiveCandidate != null }
-        vm.confirmArchive()
+        archiveFromTheForm(id)
         awaitState { it.pendingUndo != null }
 
         // Another tab: the accounts screen stops collecting, longer than the sharing timeout.
@@ -220,7 +226,7 @@ class AccountsViewModelTest {
         subscribe()
         assertEquals(ArchiveUndo(id, "Old card"), awaitState { !it.isLoading }.pendingUndo)
 
-        vm.undoArchive()
+        vm.undoArchive(id)
 
         val state = awaitState { it.active.isNotEmpty() && it.archived.isEmpty() && it.message != null }
         assertNull(state.pendingUndo)
@@ -229,18 +235,52 @@ class AccountsViewModelTest {
     }
 
     @Test
+    fun twoArchives_queueTwoOffers_andBothCanBeUndone() = runTest {
+        subscribe()
+        val a = accounts.insert(account("Card A", "EUR", createdAt = 1))
+        val b = accounts.insert(account("Card B", "EUR", createdAt = 2))
+        archiveFromTheForm(a)
+        archiveFromTheForm(b)
+
+        val first = awaitState { it.pendingUndo != null && it.queuedUndos == 1 }
+        assertEquals(ArchiveUndo(a, "Card A"), first.pendingUndo)
+        vm.undoArchive(a)
+        assertEquals(ArchiveUndo(b, "Card B"), awaitState { it.pendingUndo?.accountId == b }.pendingUndo)
+        vm.undoArchive(b)
+
+        val state = awaitState { it.active.size == 2 && it.archived.isEmpty() && it.pendingUndo == null }
+        assertEquals(0, state.queuedUndos)
+        assertFalse(accounts.getById(a)!!.isArchived)
+        assertFalse(accounts.getById(b)!!.isArchived)
+    }
+
+    @Test
+    fun restoringFromTheArchivedList_dropsThatAccountsQueuedUndo() = runTest {
+        subscribe()
+        val a = accounts.insert(account("Card A", "EUR", createdAt = 1))
+        val b = accounts.insert(account("Card B", "EUR", createdAt = 2))
+        archiveFromTheForm(a)
+        archiveFromTheForm(b)
+        awaitState { it.queuedUndos == 1 }
+
+        vm.restore(a)
+
+        val state = awaitState { it.pendingUndo?.accountId == b }
+        assertEquals(0, state.queuedUndos)
+        // The stale offer for A is gone, so taking it does nothing.
+        vm.undoArchive(a)
+        assertEquals(ArchiveUndo(b, "Card B"), awaitState { it.active.any { r -> r.id == a } }.pendingUndo)
+    }
+
+    @Test
     fun lettingTheArchiveUndoGo_keepsTheAccountArchived() = runTest {
         subscribe()
         val id = accounts.insert(account("Old card", "EUR"))
-        vm.startEdit(id)
-        awaitState { it.editor?.id == id }
-        vm.requestArchive()
-        awaitState { it.archiveCandidate != null }
-        vm.confirmArchive()
+        archiveFromTheForm(id)
         awaitState { it.pendingUndo != null }
 
-        vm.dismissArchiveUndo()
-        vm.undoArchive()
+        vm.dismissArchiveUndo(id)
+        vm.undoArchive(id)
 
         assertNull(awaitState { it.pendingUndo == null }.pendingUndo)
         assertTrue(accounts.getById(id)!!.isArchived)

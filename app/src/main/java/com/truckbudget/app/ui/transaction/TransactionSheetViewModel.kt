@@ -16,6 +16,8 @@ import com.truckbudget.app.domain.service.MoneyParseResult
 import com.truckbudget.app.domain.service.MoneyParser
 import com.truckbudget.app.domain.service.ValidationReason
 import com.truckbudget.app.ui.common.MoneyFormat
+import com.truckbudget.app.ui.ledger.LedgerMessage
+import com.truckbudget.app.ui.ledger.LedgerNotices
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
 import java.time.LocalDate
@@ -61,7 +63,10 @@ enum class SlipField { AMOUNT, ACCOUNT, CATEGORY, TARGET_ACCOUNT, TARGET_AMOUNT,
 sealed interface SlipOutcome {
     data class Saved(val transactionId: Long, val isNew: Boolean) : SlipOutcome
 
-    /** [transaction] is the deleted row, kept so the ledger can offer to undo. */
+    /**
+     * [transaction] is the deleted row. Its undo offer has already been queued in
+     * [LedgerNotices]; this outcome only closes the slip.
+     */
     data class Deleted(val transaction: Transaction) : SlipOutcome
 
     /** The entry asked for no longer exists; the slip stays closed. */
@@ -144,6 +149,7 @@ class TransactionSheetViewModel @Inject constructor(
     categoryRepository: CategoryRepository,
     private val transactionRepository: TransactionRepository,
     private val clock: Clock,
+    private val notices: LedgerNotices,
 ) : ViewModel() {
 
     private val form = MutableStateFlow(SlipForm())
@@ -160,6 +166,18 @@ class TransactionSheetViewModel @Inject constructor(
         openJob?.cancel()
         openJob = null
         return ++session
+    }
+
+    /**
+     * A save failure for slip [token]: shown on the slip if it is still open, otherwise as a
+     * ledger message, so a failed write never vanishes with a dismissed slip.
+     */
+    private fun saveFailed(token: Long, reason: ValidationReason?, change: (SlipForm) -> SlipForm) {
+        if (token == session) {
+            form.update(change)
+        } else {
+            notices.post(LedgerMessage.SaveFailed(reason))
+        }
     }
 
     /** Applies [change] only while [token] is still the current session. */
@@ -344,7 +362,8 @@ class TransactionSheetViewModel @Inject constructor(
 
         form.update { it.copy(isSaving = true, validationError = null, unexpectedError = false) }
         val token = session
-        // Not cancelled on dismiss: a write that has started finishes; only its result is dropped.
+        // Not cancelled on dismiss: a write that has started finishes. A late success is dropped
+        // quietly (the entry is in the ledger); a late failure becomes a ledger message.
         viewModelScope.launch {
             val editingId = current.editingId
             try {
@@ -357,17 +376,20 @@ class TransactionSheetViewModel @Inject constructor(
                 val outcome = SlipOutcome.Saved(id, isNew = editingId == null)
                 updateIfCurrent(token) { it.copy(isSaving = false, outcome = outcome) }
             } catch (error: InvalidTransactionException) {
-                updateIfCurrent(token) { it.copy(isSaving = false, validationError = error.reason) }
+                saveFailed(token, error.reason) { it.copy(isSaving = false, validationError = error.reason) }
             } catch (_: IllegalStateException) {
                 // The entry was deleted while the slip was open.
-                updateIfCurrent(token) { it.copy(isSaving = false, unexpectedError = true) }
+                saveFailed(token, null) { it.copy(isSaving = false, unexpectedError = true) }
             } catch (_: IllegalArgumentException) {
-                updateIfCurrent(token) { it.copy(isSaving = false, unexpectedError = true) }
+                saveFailed(token, null) { it.copy(isSaving = false, unexpectedError = true) }
             }
         }
     }
 
-    /** Deletes the entry being edited; the ledger offers an undo. */
+    /**
+     * Deletes the entry being edited. The undo offer goes to [LedgerNotices] whether or not the
+     * slip is still open when the delete lands, so it is never lost with a dismissed slip.
+     */
     fun delete() {
         val id = form.value.editingId ?: return
         if (form.value.isSaving) return
@@ -376,6 +398,7 @@ class TransactionSheetViewModel @Inject constructor(
         viewModelScope.launch {
             val stored = transactionRepository.getById(id)
             if (stored != null && transactionRepository.deleteById(id)) {
+                notices.offerUndo(stored)
                 updateIfCurrent(token) { it.copy(isSaving = false, outcome = SlipOutcome.Deleted(stored)) }
             } else {
                 updateIfCurrent(token) { it.copy(isSaving = false, unexpectedError = true) }

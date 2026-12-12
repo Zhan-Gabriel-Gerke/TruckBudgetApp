@@ -2,7 +2,6 @@ package com.truckbudget.app.ui.common
 
 import java.util.Locale
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,17 +47,31 @@ class MoneyFormatTest {
     }
 
     @Test
-    fun spokenCurrency_followsTheLocalesPluralRules() {
-        assertEquals("euro", MoneyFormat.spokenCurrency(1_00, "EUR", Locale.UK).lowercase())
+    fun spokenCurrency_withMinorUnits_isAlwaysTheOtherForm() {
+        // Shown as "1.00", which CLDR treats as "other": "1.00 euros".
+        assertEquals("euros", MoneyFormat.spokenCurrency(1_00, "EUR", Locale.UK).lowercase())
         assertEquals("euros", MoneyFormat.spokenCurrency(2_00, "EUR", Locale.UK).lowercase())
         assertEquals("euros", MoneyFormat.spokenCurrency(-12_50, "EUR", Locale.UK).lowercase())
-
-        // Polish has "few" (2-4) and "many" (5+), which "one"/"other" alone cannot reach.
         val polish = Locale.forLanguageTag("pl")
-        val few = MoneyFormat.spokenCurrency(2_00, "PLN", polish)
-        val many = MoneyFormat.spokenCurrency(5_00, "PLN", polish)
-        assertNotEquals(few, many)
-        assertEquals(few, MoneyFormat.spokenCurrency(3_00, "PLN", polish))
-        assertEquals(many, MoneyFormat.spokenCurrency(11_00, "PLN", polish))
+        assertEquals(
+            MoneyFormat.spokenCurrency(2_00, "PLN", polish),
+            MoneyFormat.spokenCurrency(5_00, "PLN", polish),
+        )
+    }
+
+    @Test
+    fun spokenCurrency_withoutMinorUnits_followsTheLocalesPluralRules() {
+        // Polish: one (1), few (2-4), many (5+); "one"/"other" alone cannot reach "few".
+        val polish = Locale.forLanguageTag("pl")
+        val one = MoneyFormat.spokenCurrency(1, "JPY", polish)
+        val few = MoneyFormat.spokenCurrency(2, "JPY", polish)
+        val many = MoneyFormat.spokenCurrency(5, "JPY", polish)
+        assertEquals(3, setOf(one, few, many).size)
+        assertEquals(few, MoneyFormat.spokenCurrency(-3, "JPY", polish))
+        assertEquals(many, MoneyFormat.spokenCurrency(11, "JPY", polish))
+        // The smallest Long still gets a spoken name (ICU picks "other" that far out), not the
+        // code a failure would fall back to.
+        val huge = MoneyFormat.spokenCurrency(Long.MIN_VALUE, "JPY", polish)
+        assertTrue(huge, huge != "JPY" && huge in setOf(one, few, many, MoneyFormat.spokenCurrency(Long.MAX_VALUE, "JPY", polish)))
     }
 }

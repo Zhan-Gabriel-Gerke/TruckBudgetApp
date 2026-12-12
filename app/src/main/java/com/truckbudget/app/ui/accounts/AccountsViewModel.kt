@@ -80,10 +80,13 @@ data class AccountsUiState(
     val archiveCandidate: ActiveAccountRow? = null,
     val message: AccountsMessage? = null,
     /**
-     * The undo offer for the last archive. Held here rather than in the screen so that it
-     * survives a trip to another tab; the screen shows it until it is taken or let go.
+     * The oldest archive that can still be undone. Offers queue here, first in first out,
+     * rather than in the screen, so they survive a trip to another tab; the screen shows one at
+     * a time until each is taken or let go.
      */
     val pendingUndo: ArchiveUndo? = null,
+    /** How many offers wait behind [pendingUndo]. */
+    val queuedUndos: Int = 0,
 )
 
 private data class AccountsLocal(
@@ -91,7 +94,7 @@ private data class AccountsLocal(
     val editor: AccountEditorState? = null,
     val archiveCandidateId: Long? = null,
     val message: AccountsMessage? = null,
-    val pendingUndo: ArchiveUndo? = null,
+    val undoQueue: List<ArchiveUndo> = emptyList(),
 )
 
 /**
@@ -129,7 +132,8 @@ class AccountsViewModel @Inject constructor(
             editor = local.editor,
             archiveCandidate = activeRows.firstOrNull { it.id == local.archiveCandidateId },
             message = local.message,
-            pendingUndo = local.pendingUndo,
+            pendingUndo = local.undoQueue.firstOrNull(),
+            queuedUndos = (local.undoQueue.size - 1).coerceAtLeast(0),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -253,7 +257,7 @@ class AccountsViewModel @Inject constructor(
                     it.copy(
                         archiveCandidateId = null,
                         editor = null,
-                        pendingUndo = ArchiveUndo(candidate.id, candidate.name),
+                        undoQueue = it.undoQueue + ArchiveUndo(candidate.id, candidate.name),
                     )
                 }
             } catch (_: IllegalStateException) {
@@ -264,18 +268,23 @@ class AccountsViewModel @Inject constructor(
         }
     }
 
-    /** Takes the undo offer: the archived account comes back. */
-    fun undoArchive() {
-        val pending = local.value.pendingUndo ?: return
-        local.update { it.copy(pendingUndo = null) }
-        restore(pending.accountId)
+    /** Takes the undo offer for [accountId]: the archived account comes back. */
+    fun undoArchive(accountId: Long) {
+        if (local.value.undoQueue.none { it.accountId == accountId }) return
+        restore(accountId)
     }
 
-    /** The undo offer timed out or was swiped away; the account stays archived. */
-    fun dismissArchiveUndo() = local.update { it.copy(pendingUndo = null) }
+    /** The undo offer for [accountId] timed out or was swiped away; it stays archived. */
+    fun dismissArchiveUndo(accountId: Long) = local.update { state ->
+        state.copy(undoQueue = state.undoQueue.filterNot { it.accountId == accountId })
+    }
 
-    /** Brings an archived account back to the ledger. */
+    /**
+     * Brings an archived account back to the ledger. Any undo offer still queued for it goes
+     * too, whether the restore came from that offer or from the archived list.
+     */
     fun restore(accountId: Long) {
+        dismissArchiveUndo(accountId)
         viewModelScope.launch {
             val account = accountRepository.getById(accountId) ?: return@launch
             val message: AccountsMessage = try {
