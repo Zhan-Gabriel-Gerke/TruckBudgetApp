@@ -10,9 +10,12 @@ requirement unless it says "guideline". The specification is
 - `AndroidManifest.xml` must not declare `INTERNET` or any other network
   permission.
 - No `SQLCipher`.
-- The app declares only `USE_BIOMETRIC`, for the optional app lock. The
-  AndroidX Biometric library also merges `USE_FINGERPRINT` into the APK,
-  which protects the app's own broadcast receivers and is allowed. No
+- The app's own manifest declares no permissions. The merged app contains
+  exactly these three, all added by AndroidX libraries: `USE_BIOMETRIC`, for
+  the optional app lock; `USE_FINGERPRINT`, which the Biometric library
+  merges in and Android 8 and 9 need; and the app-defined
+  `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, which AndroidX core merges in
+  to protect the app's own broadcast receivers. No
   other permission may appear in the merged manifest.
 
 ## 2. Build and toolchain
