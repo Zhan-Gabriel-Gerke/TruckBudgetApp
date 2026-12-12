@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import com.truckbudget.app.data.db.dao.AccountDao
+import com.truckbudget.app.data.db.dao.BackupDao
 import com.truckbudget.app.data.db.dao.CategoryDao
 import com.truckbudget.app.data.db.dao.MonthlyBudgetDao
 import com.truckbudget.app.data.db.dao.TransactionDao
@@ -36,6 +37,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
 
     abstract fun monthlyBudgetDao(): MonthlyBudgetDao
+
+    /** Whole-table reads and writes for JSON backup and restore; not for normal writes. */
+    abstract fun backupDao(): BackupDao
 
     companion object {
         /** File name of the production database. */
