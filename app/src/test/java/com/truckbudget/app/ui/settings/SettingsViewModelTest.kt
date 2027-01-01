@@ -109,12 +109,12 @@ class SettingsViewModelTest {
         assertFalse(preferences.userPreferences.first().biometricLockEnabled)
 
         assertTrue(vm.beginBiometricChange(true))
-        assertEquals(SettingsOperation.BIOMETRIC, vm.uiState.value.operation)
+        vm.uiState.awaitValue { it.operation == SettingsOperation.BIOMETRIC }
         assertFalse(preferences.userPreferences.first().biometricLockEnabled)
         vm.onBiometricAuthenticationSucceeded(true)
         vm.uiState.awaitValue { it.biometricLockEnabled && it.operation == null }
         assertTrue(preferences.userPreferences.first().biometricLockEnabled)
-        assertEquals(SettingsNotice.BiometricLockChanged(true), vm.uiState.value.notice)
+        vm.uiState.awaitValue { it.notice == SettingsNotice.BiometricLockChanged(true) }
 
         assertTrue(vm.beginBiometricChange(false))
         vm.onBiometricAuthenticationSucceeded(false)
@@ -128,22 +128,19 @@ class SettingsViewModelTest {
         loaded()
 
         assertTrue(vm.beginBiometricChange(true))
+        vm.uiState.awaitValue { it.operation == SettingsOperation.BIOMETRIC }
         vm.onBiometricAuthenticationCancelled()
-        assertNull(vm.uiState.value.operation)
-        assertNull(vm.uiState.value.notice)
+        assertNull(vm.uiState.awaitValue { it.operation == null }.notice)
         assertFalse(preferences.userPreferences.first().biometricLockEnabled)
 
         assertTrue(vm.beginBiometricChange(true))
         vm.onBiometricAuthenticationFailed()
-        assertEquals(SettingsNotice.BiometricAuthenticationFailed, vm.uiState.value.notice)
+        vm.uiState.awaitValue { it.notice == SettingsNotice.BiometricAuthenticationFailed }
         assertFalse(preferences.userPreferences.first().biometricLockEnabled)
 
         assertTrue(vm.beginBiometricChange(true))
         vm.onBiometricUnavailable(BiometricAvailability.NONE_ENROLLED)
-        assertEquals(
-            SettingsNotice.BiometricUnavailable(BiometricAvailability.NONE_ENROLLED),
-            vm.uiState.value.notice,
-        )
+        vm.uiState.awaitValue { it.notice == SettingsNotice.BiometricUnavailable(BiometricAvailability.NONE_ENROLLED) }
         assertFalse(preferences.userPreferences.first().biometricLockEnabled)
     }
 
@@ -164,7 +161,7 @@ class SettingsViewModelTest {
         assertEquals(db.countRows("categories").toInt(), notice.counts.categories)
         assertEquals(0, notice.counts.accounts)
         assertNull(state.operation)
-        assertTrue(output.toString(Charsets.UTF_8.name()).contains("\"schemaVersion\":1"))
+        assertTrue(output.toString(Charsets.UTF_8.name()).contains("\"schemaVersion\":2"))
         assertEquals("truckbudget-backup-2026-12-12.json", vm.suggestedBackupFileName())
     }
 
@@ -175,14 +172,12 @@ class SettingsViewModelTest {
 
         assertTrue(vm.requestExport())
         vm.onDocumentPickerCancelled(SettingsOperation.EXPORT)
-        assertEquals(SettingsNotice.ExportCancelled, vm.uiState.value.notice)
-        assertNull(vm.uiState.value.operation)
+        assertNull(vm.uiState.awaitValue { it.notice == SettingsNotice.ExportCancelled }.operation)
 
         vm.requestImport()
         assertTrue(vm.confirmImport())
         vm.onDocumentPickerCancelled(SettingsOperation.IMPORT)
-        assertEquals(SettingsNotice.ImportCancelled, vm.uiState.value.notice)
-        assertNull(vm.uiState.value.operation)
+        assertNull(vm.uiState.awaitValue { it.notice == SettingsNotice.ImportCancelled }.operation)
     }
 
     @Test
@@ -191,13 +186,14 @@ class SettingsViewModelTest {
         loaded()
 
         assertTrue(vm.requestExport())
+        vm.uiState.awaitValue { it.operation == SettingsOperation.EXPORT }
         vm.requestImport()
-        assertFalse(vm.uiState.value.showImportConfirmation)
         assertFalse(vm.beginBiometricChange(true))
         vm.setThemeMode(ThemeMode.DARK)
 
         assertEquals(ThemeMode.SYSTEM, preferences.userPreferences.first().themeMode)
         assertEquals(SettingsOperation.EXPORT, vm.uiState.value.operation)
+        assertFalse(vm.uiState.value.showImportConfirmation)
     }
 
     @Test
@@ -208,10 +204,7 @@ class SettingsViewModelTest {
 
         vm.exportTo(context.contentResolver, Uri.parse("content://test/missing.json"))
 
-        assertEquals(SettingsNotice.ExportFailed, vm.uiState.awaitValue {
-            it.notice is SettingsNotice.ExportFailed
-        }.notice)
-        assertNull(vm.uiState.value.operation)
+        assertNull(vm.uiState.awaitValue { it.notice == SettingsNotice.ExportFailed }.operation)
     }
 
     @Test
@@ -227,9 +220,9 @@ class SettingsViewModelTest {
         }
 
         vm.requestImport()
-        assertTrue(vm.uiState.value.showImportConfirmation)
+        vm.uiState.awaitValue { it.showImportConfirmation }
         assertTrue(vm.confirmImport())
-        assertFalse(vm.uiState.value.showImportConfirmation)
+        vm.uiState.awaitValue { !it.showImportConfirmation }
         vm.importFrom(context.contentResolver, uri)
 
         val state = vm.uiState.awaitValue { it.notice is SettingsNotice.ImportSucceeded }

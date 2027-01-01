@@ -5,15 +5,18 @@ import androidx.lifecycle.viewModelScope
 import com.truckbudget.app.data.repo.AccountRepository
 import com.truckbudget.app.data.repo.CategoryRepository
 import com.truckbudget.app.data.repo.InvalidTransactionException
+import com.truckbudget.app.data.repo.RecurringRepository
 import com.truckbudget.app.data.repo.TransactionRepository
 import com.truckbudget.app.domain.model.Account
 import com.truckbudget.app.domain.model.Category
 import com.truckbudget.app.domain.model.CategoryType
+import com.truckbudget.app.domain.model.RepeatFrequency
 import com.truckbudget.app.domain.model.Transaction
 import com.truckbudget.app.domain.model.TransactionType
 import com.truckbudget.app.domain.service.MoneyParseError
 import com.truckbudget.app.domain.service.MoneyParseResult
 import com.truckbudget.app.domain.service.MoneyParser
+import com.truckbudget.app.domain.service.RecurrenceSchedule
 import com.truckbudget.app.domain.service.ValidationReason
 import com.truckbudget.app.ui.common.MoneyFormat
 import com.truckbudget.app.ui.ledger.LedgerMessage
@@ -95,6 +98,8 @@ data class TransactionSheetUiState(
     val targetAmountInput: String = "",
     val dateEpochDay: Long = 0,
     val note: String = "",
+    /** How a new entry repeats; `null` for once. Always `null` while editing. */
+    val repeat: RepeatFrequency? = null,
     val amountError: MoneyParseError? = null,
     val targetAmountError: MoneyParseError? = null,
     /** The repository's verdict on the last save, shown next to [SlipField] of the reason. */
@@ -105,6 +110,10 @@ data class TransactionSheetUiState(
     val outcome: SlipOutcome? = null,
 ) {
     val isEditing: Boolean get() = editingId != null
+
+    /** When a repeating entry comes due next, or `null` if it does not repeat. */
+    val nextDueEpochDay: Long?
+        get() = repeat?.let { RecurrenceSchedule.nextAfter(it, dateEpochDay, dateEpochDay) }
 
     val sourceCurrency: String? get() = accounts.firstOrNull { it.id == accountId }?.currencyCode
 
@@ -133,6 +142,7 @@ private data class SlipForm(
     val targetAmountInput: String = "",
     val dateEpochDay: Long = 0,
     val note: String = "",
+    val repeat: RepeatFrequency? = null,
     val amountError: MoneyParseError? = null,
     val targetAmountError: MoneyParseError? = null,
     val validationError: ValidationReason? = null,
@@ -151,6 +161,7 @@ class TransactionSheetViewModel @Inject constructor(
     private val accountRepository: AccountRepository,
     categoryRepository: CategoryRepository,
     private val transactionRepository: TransactionRepository,
+    private val recurringRepository: RecurringRepository,
     private val clock: Clock,
     private val notices: LedgerNotices,
 ) : ViewModel() {
@@ -319,6 +330,8 @@ class TransactionSheetViewModel @Inject constructor(
 
     fun onNoteChange(note: String) = edit { it.copy(note = note) }
 
+    fun onRepeatChange(repeat: RepeatFrequency?) = edit { it.copy(repeat = repeat) }
+
     /**
      * Parses the amounts and writes the entry. Parse errors stay on the slip; the repository's
      * validation reason, if any, is mapped to [TransactionSheetUiState.validationError]. Nothing
@@ -386,11 +399,13 @@ class TransactionSheetViewModel @Inject constructor(
             withContext(NonCancellable) {
                 val editingId = current.editingId
                 try {
-                    val id = if (editingId == null) {
-                        transactionRepository.insert(draft)
-                    } else {
-                        transactionRepository.update(draft)
-                        editingId
+                    val id = when {
+                        editingId != null -> {
+                            transactionRepository.update(draft)
+                            editingId
+                        }
+                        current.repeat != null -> recurringRepository.insertRepeating(draft, current.repeat)
+                        else -> transactionRepository.insert(draft)
                     }
                     val outcome = SlipOutcome.Saved(id, isNew = editingId == null)
                     updateIfCurrent(token) { it.copy(isSaving = false, outcome = outcome) }
@@ -403,7 +418,8 @@ class TransactionSheetViewModel @Inject constructor(
                 } catch (_: IllegalStateException) {
                     // The entry was deleted while the slip was open.
                     saveFailed(token, null, entryGone = true) { it.copy(isSaving = false, unexpectedError = true) }
-                } catch (_: IllegalArgumentException) {
+                } catch (_: RuntimeException) {
+                    // A refused id, or the database could not write (a full disk, for one).
                     saveFailed(token, null) { it.copy(isSaving = false, unexpectedError = true) }
                 }
             }
@@ -484,6 +500,7 @@ class TransactionSheetViewModel @Inject constructor(
             targetAmountInput = form.targetAmountInput,
             dateEpochDay = form.dateEpochDay,
             note = form.note,
+            repeat = form.repeat,
             amountError = form.amountError,
             targetAmountError = form.targetAmountError,
             validationError = form.validationError,

@@ -3,6 +3,7 @@ package com.truckbudget.app.data.db
 import androidx.room.TypeConverter
 import com.truckbudget.app.domain.model.AccountType
 import com.truckbudget.app.domain.model.CategoryType
+import com.truckbudget.app.domain.model.RepeatFrequency
 import com.truckbudget.app.domain.model.TransactionType
 
 /**
@@ -28,4 +29,10 @@ class EnumConverters {
 
     @TypeConverter
     fun stringToTransactionType(stored: String): TransactionType = TransactionType.valueOf(stored)
+
+    @TypeConverter
+    fun repeatFrequencyToString(frequency: RepeatFrequency): String = frequency.name
+
+    @TypeConverter
+    fun stringToRepeatFrequency(stored: String): RepeatFrequency = RepeatFrequency.valueOf(stored)
 }

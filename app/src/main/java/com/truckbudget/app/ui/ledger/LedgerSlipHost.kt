@@ -13,6 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.truckbudget.app.R
 import com.truckbudget.app.ui.common.messageRes
 import com.truckbudget.app.ui.common.restoreFailedRes
+import com.truckbudget.app.ui.common.writeInFailedRes
 import com.truckbudget.app.ui.transaction.SlipActions
 import com.truckbudget.app.ui.transaction.SlipOutcome
 import com.truckbudget.app.ui.transaction.TransactionSheet
@@ -94,6 +95,10 @@ internal fun LedgerSlipHost(
                         if (item.entryGone) R.string.entry_save_failed_gone else R.string.entry_save_failed_unexpected,
                     ),
                 )
+                is LedgerMessage.WriteInFailed ->
+                    snackbarHostState.showSnackbar(resources.getString(item.reason.writeInFailedRes))
+                LedgerMessage.RepeatChangeFailed ->
+                    snackbarHostState.showSnackbar(resources.getString(R.string.repeat_change_failed))
                 LedgerMessage.DeleteFailed ->
                     snackbarHostState.showSnackbar(resources.getString(R.string.entry_delete_failed))
             }
@@ -113,6 +118,7 @@ internal fun LedgerSlipHost(
                     onCategoryChange = sheetViewModel::onCategoryChange,
                     onDateChange = sheetViewModel::onDateChange,
                     onNoteChange = sheetViewModel::onNoteChange,
+                    onRepeatChange = sheetViewModel::onRepeatChange,
                     onSave = sheetViewModel::save,
                     onDelete = sheetViewModel::delete,
                 )

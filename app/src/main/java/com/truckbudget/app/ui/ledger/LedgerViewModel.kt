@@ -4,16 +4,21 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.truckbudget.app.data.db.entity.AccountWithBalance
+import com.truckbudget.app.data.db.entity.RecurringRuleWithDetails
 import com.truckbudget.app.data.db.entity.TransactionWithDetails
 import com.truckbudget.app.data.repo.AccountRepository
+import com.truckbudget.app.data.repo.InvalidTransactionException
+import com.truckbudget.app.data.repo.RecurringRepository
 import com.truckbudget.app.data.repo.TransactionRepository
 import com.truckbudget.app.data.repo.toDomain
+import com.truckbudget.app.data.repo.toEntity
 import com.truckbudget.app.di.DefaultDispatcher
 import com.truckbudget.app.domain.model.Account
 import com.truckbudget.app.domain.model.AccountType
 import com.truckbudget.app.domain.model.DatePeriod
 import com.truckbudget.app.domain.model.LedgerFilter
 import com.truckbudget.app.domain.model.PeriodKind
+import com.truckbudget.app.domain.model.RepeatFrequency
 import com.truckbudget.app.domain.model.TransactionType
 import com.truckbudget.app.domain.service.LedgerMatcher
 import com.truckbudget.app.domain.service.MoneyParser
@@ -24,6 +29,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -31,6 +37,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -79,6 +86,18 @@ data class DaySection(
     val nets: List<CurrencyAmount>,
     val entries: List<EntryRow>,
 )
+
+/**
+ * A repeating entry: what it writes, how often, and its oldest date not yet written in or
+ * skipped. [entry] carries the rule's id, not a ledger entry's.
+ */
+data class RecurringRow(
+    val entry: EntryRow,
+    val frequency: RepeatFrequency,
+    val nextEpochDay: Long,
+) {
+    val id: Long get() = entry.id
+}
 
 /**
  * What the person has typed and ticked in the ledger search; [filter] is what it asks for. It is
@@ -152,6 +171,10 @@ data class LedgerUiState(
     val accounts: List<HeadAccount> = emptyList(),
     /** Every entry, or only those found while [search] is open. */
     val days: List<DaySection> = emptyList(),
+    /** Repeating entries whose next date has come, oldest first. Empty while searching. */
+    val due: List<RecurringRow> = emptyList(),
+    /** Every repeating entry, the soonest first. */
+    val repeating: List<RecurringRow> = emptyList(),
     /** The open search, or `null` on the plain ledger. */
     val search: LedgerSearch? = null,
     /** The year of "today", so day heads can leave the year out when it is the current one. */
@@ -177,6 +200,7 @@ class LedgerViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
+    private val recurringRepository: RecurringRepository,
     localDays: LocalDays,
     private val notices: LedgerNotices,
     @DefaultDispatcher defaultDispatcher: CoroutineDispatcher,
@@ -185,9 +209,12 @@ class LedgerViewModel @Inject constructor(
     /** The search form while the search is open, else `null`. It outlives the process. */
     private val searchForm = savedStateHandle.getStateFlow<String?>(SEARCH_KEY, null).map { it?.let(::decodeSearch) }
 
-    private val local = combine(notices.undos, notices.messages, searchForm) { undos, messages, search ->
-        Local(undos, messages.firstOrNull(), search)
-    }
+    private val local = combine(
+        notices.undos,
+        notices.messages,
+        searchForm,
+        recurringRepository.observeAll(),
+    ) { undos, messages, search, rules -> Local(undos, messages.firstOrNull(), search, rules) }
 
     val uiState: StateFlow<LedgerUiState> = combine(
         accountRepository.observeActiveWithBalance(),
@@ -196,7 +223,7 @@ class LedgerViewModel @Inject constructor(
         localDays.today(),
         local,
     ) { active, all, feed, today, local ->
-        buildState(active, all, feed, today, local.search).copy(
+        buildState(active, all, feed, today, local.search, local.rules).copy(
             undo = local.undos.firstOrNull(),
             queuedUndos = (local.undos.size - 1).coerceAtLeast(0),
             message = local.message,
@@ -244,10 +271,41 @@ class LedgerViewModel @Inject constructor(
 
     fun consumeMessage(key: Long) = notices.consumeMessage(key)
 
+    /**
+     * Writes the entry of repeating entry [ruleId] due on [dueEpochDay] into the ledger. If it is
+     * refused, it stays due and a message says why.
+     */
+    fun writeDue(ruleId: Long, dueEpochDay: Long) = changeRule(
+        onFailure = { LedgerMessage.WriteInFailed((it as? InvalidTransactionException)?.reason) },
+    ) { recurringRepository.writeDue(ruleId, dueEpochDay) }
+
+    /** Lets the date [dueEpochDay] of repeating entry [ruleId] pass without an entry. */
+    fun skipDue(ruleId: Long, dueEpochDay: Long) = changeRule { recurringRepository.skipDue(ruleId, dueEpochDay) }
+
+    /** Ends repeating entry [ruleId]; the entries already written stay. */
+    fun stopRepeating(ruleId: Long) = changeRule { recurringRepository.stop(ruleId) }
+
+    /** Runs [change] to its end even if the page is left, and posts what went wrong, if anything. */
+    private fun changeRule(
+        onFailure: (RuntimeException) -> LedgerMessage = { LedgerMessage.RepeatChangeFailed },
+        change: suspend () -> Unit,
+    ) {
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                try {
+                    change()
+                } catch (error: RuntimeException) {
+                    notices.post(onFailure(error))
+                }
+            }
+        }
+    }
+
     private data class Local(
         val undos: List<EntryUndo>,
         val message: QueuedMessage?,
         val search: LedgerSearchForm?,
+        val rules: List<RecurringRuleWithDetails>,
     )
 
     companion object {
@@ -266,8 +324,10 @@ class LedgerViewModel @Inject constructor(
             feed: List<TransactionWithDetails>,
             today: LocalDate,
             searchForm: LedgerSearchForm? = null,
+            rules: List<RecurringRuleWithDetails> = emptyList(),
         ): LedgerUiState {
             val currencyById = all.associate { it.id to it.currencyCode }
+            val repeating = rules.mapNotNull { it.toRow(currencyById) }
             val accountOptions = if (searchForm == null) emptyList() else accountOptions(feed, all)
             val categoryOptions = if (searchForm == null) emptyList() else categoryOptions(feed)
             // A choice whose last entry has gone is no longer offered, so it must not go on
@@ -290,6 +350,8 @@ class LedgerViewModel @Inject constructor(
                     )
                 },
                 days = days,
+                due = if (form == null) repeating.filter { it.nextEpochDay <= today.toEpochDay() } else emptyList(),
+                repeating = repeating,
                 search = form?.let {
                     LedgerSearch(
                         form = it,
@@ -384,6 +446,19 @@ class LedgerViewModel @Inject constructor(
                 },
                 targetCurrencyCode = targetCurrency,
             )
+        }
+
+        /** The rule as the entry it writes next, in the same words as the ledger's own rows. */
+        private fun RecurringRuleWithDetails.toRow(currencyById: Map<Long, String>): RecurringRow? {
+            val entry = TransactionWithDetails(
+                transaction = rule.toDomain().dueEntry().toEntity().copy(id = rule.id),
+                accountName = accountName,
+                targetAccountName = targetAccountName,
+                categoryName = categoryName,
+                categoryIconKey = categoryIconKey,
+                categoryColorHex = null,
+            ).toRow(currencyById) ?: return null
+            return RecurringRow(entry, rule.frequency, rule.nextEpochDay)
         }
 
         /**

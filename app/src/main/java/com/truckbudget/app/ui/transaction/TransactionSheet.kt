@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.truckbudget.app.R
+import com.truckbudget.app.domain.model.RepeatFrequency
 import com.truckbudget.app.ui.common.CategoryIcons
 import com.truckbudget.app.ui.common.ColumnHead
 import com.truckbudget.app.ui.common.DoubleRule
@@ -61,8 +62,10 @@ import com.truckbudget.app.ui.common.currentLocale
 import com.truckbudget.app.ui.common.LedgerSlipSheet
 import com.truckbudget.app.ui.common.rememberSlipState
 import com.truckbudget.app.ui.common.RuledTab
+import com.truckbudget.app.ui.common.labelRes
 import com.truckbudget.app.ui.common.messageRes
 import com.truckbudget.app.ui.common.moneyParseMessage
+import com.truckbudget.app.ui.ledger.dayLabel
 import com.truckbudget.app.ui.theme.Ledger
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -79,6 +82,7 @@ data class SlipActions(
     val onCategoryChange: (Long) -> Unit = {},
     val onDateChange: (Long) -> Unit = {},
     val onNoteChange: (String) -> Unit = {},
+    val onRepeatChange: (RepeatFrequency?) -> Unit = {},
     val onSave: () -> Unit = {},
     val onDelete: () -> Unit = {},
 )
@@ -236,6 +240,11 @@ fun ColumnScope.TransactionSlip(
     DateField(state.dateEpochDay, actions.onDateChange)
     Gap(12.dp)
 
+    if (!state.isEditing) {
+        RepeatField(state, actions.onRepeatChange)
+        Gap(12.dp)
+    }
+
     RuledTextField(
         value = state.note,
         onValueChange = actions.onNoteChange,
@@ -313,6 +322,25 @@ private fun ModeSelector(mode: EntryMode, onModeChange: (EntryMode) -> Unit) {
             )
         }
     }
+}
+
+/** Once, or every week or month from the entry's date on, with the next date written out. */
+@Composable
+private fun RepeatField(state: TransactionSheetUiState, onRepeatChange: (RepeatFrequency?) -> Unit) {
+    SlipLabel(stringResource(R.string.slip_repeat))
+    TabRow {
+        (listOf(null) + RepeatFrequency.entries).forEach { frequency ->
+            RuledTab(
+                selected = state.repeat == frequency,
+                onClick = { onRepeatChange(frequency) },
+                label = stringResource(frequency?.labelRes ?: R.string.repeat_once),
+            )
+        }
+    }
+    val nextDue = state.nextDueEpochDay ?: return
+    val locale = currentLocale()
+    val year = LocalDate.ofEpochDay(state.dateEpochDay).year
+    FieldNote(stringResource(R.string.slip_repeat_help, dayLabel(nextDue, year, locale)), isError = false)
 }
 
 @Composable

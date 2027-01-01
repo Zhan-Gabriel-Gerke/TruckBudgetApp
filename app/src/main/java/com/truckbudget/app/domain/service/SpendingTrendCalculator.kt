@@ -29,7 +29,7 @@ data class SpendingTrend(val size: BucketSize, val buckets: List<TrendBucket>) {
  *   months up to 36 months, years beyond. All time spans its first to its last day with
  *   spending.
  *
- * A trend with fewer than two columns is not drawn either. Pure `Long` arithmetic; a bucket
+ * A trend with fewer than two columns, or more years than [MAX_YEARS], is not drawn either. Pure `Long` arithmetic; a bucket
  * total that does not fit in a `Long` throws.
  */
 object SpendingTrendCalculator {
@@ -37,6 +37,9 @@ object SpendingTrendCalculator {
     const val DAILY_UP_TO_DAYS = 31L
     const val WEEKLY_UP_TO_DAYS = 90L
     const val MONTHLY_UP_TO_MONTHS = 36L
+
+    /** Longer spans come from a mistyped or imported date far from the rest. */
+    const val MAX_YEARS = 200
 
     /** The bucket size for [period] over [span], or `null` when the period gets no trend. */
     fun bucketSize(period: DatePeriod, span: ClosedRange<LocalDate>): BucketSize? = when (period.kind) {
@@ -63,7 +66,7 @@ object SpendingTrendCalculator {
 
     /**
      * The trend of [period] from its [days] (days with spending, any order), or `null` when the
-     * period gets no trend: a single day, no spending at all, or fewer than two columns.
+     * period gets no trend: a single day, no spending at all, fewer than two columns, or too many years.
      *
      * @param firstDayOfWeek Where weekly columns start; the first and last are cut to the span.
      * @throws ArithmeticException If a bucket total does not fit in a `Long`.
@@ -72,6 +75,7 @@ object SpendingTrendCalculator {
         if (days.isEmpty()) return null
         val span = spanOf(period, days) ?: return null
         val size = bucketSize(period, span) ?: return null
+        if (size == BucketSize.YEAR && span.endInclusive.year - span.start.year >= MAX_YEARS) return null
         val buckets = bucketsOf(span, size, firstDayOfWeek)
         if (buckets.size < 2) return null
         val totals = LongArray(buckets.size)

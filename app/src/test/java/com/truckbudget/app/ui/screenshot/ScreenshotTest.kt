@@ -20,6 +20,8 @@ import com.truckbudget.app.ui.ledger.LedgerFilterSlip
 import com.truckbudget.app.ui.ledger.LedgerFilterSlipShow
 import com.truckbudget.app.ui.ledger.LedgerScreen
 import com.truckbudget.app.ui.ledger.LedgerUiState
+import com.truckbudget.app.ui.ledger.RepeatingSlip
+import com.truckbudget.app.ui.ledger.RepeatingSlipDone
 import com.truckbudget.app.ui.navigation.TopLevelDestination
 import com.truckbudget.app.ui.security.AppLockError
 import com.truckbudget.app.ui.security.AppLockScreen
@@ -141,6 +143,31 @@ class ScreenshotTest {
     fun ledgerSearchEmpty() = ledger(SyntheticFixtures.ledgerSearchEmpty, "phone-ledger-search-empty.png")
 
     @Test
+    fun ledgerDue() = ledger(SyntheticFixtures.ledgerDue, "phone-ledger-due.png")
+
+    @Test
+    fun ledgerDueFontScale130() =
+        ledger(SyntheticFixtures.ledgerDue, "phone-ledger-due-font130.png", ThemeMode.DARK, fontScale = 1.3f)
+
+    @Test
+    fun ledgerRepeating() {
+        val state = SyntheticFixtures.ledgerDue
+        composeRule.setContent {
+            PhoneFrame(
+                selected = TopLevelDestination.LEDGER,
+                overlay = {
+                    SlipOverlay(footer = { RepeatingSlipDone(onDone = {}) }) {
+                        RepeatingSlip(state.repeating, state.currentYear, onStop = {})
+                    }
+                },
+            ) {
+                LedgerScreen(state, null, {}, {}, {}, {}, rememberSnackbarHost())
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile("phone-ledger-repeating.png"))
+    }
+
+    @Test
     fun ledgerFilters() {
         val state = SyntheticFixtures.ledgerSearch
         val search = state.search!!
@@ -175,6 +202,9 @@ class ScreenshotTest {
 
     @Test
     fun sheetExpense() = sheet(SyntheticFixtures.sheetExpense, "phone-sheet-expense.png")
+
+    @Test
+    fun sheetRepeating() = sheet(SyntheticFixtures.sheetRepeat, "phone-sheet-repeat.png")
 
     @Test
     fun sheetTransferBetweenCurrencies() = sheet(SyntheticFixtures.sheetTransferFx, "phone-sheet-transfer-fx.png")

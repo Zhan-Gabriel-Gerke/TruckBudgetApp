@@ -469,7 +469,8 @@ private fun backupCountsText(counts: BackupCounts): String {
     val categories = pluralStringResource(R.plurals.backup_categories_count, counts.categories, counts.categories)
     val entries = pluralStringResource(R.plurals.backup_entries_count, counts.transactions, counts.transactions)
     val budgets = pluralStringResource(R.plurals.backup_budgets_count, counts.monthlyBudgets, counts.monthlyBudgets)
-    return stringResource(R.string.backup_counts_format, accounts, categories, entries, budgets)
+    val repeating = pluralStringResource(R.plurals.backup_recurring_count, counts.recurringRules, counts.recurringRules)
+    return stringResource(R.string.backup_counts_format, accounts, categories, entries, budgets, repeating)
 }
 
 @Composable
@@ -517,6 +518,13 @@ private fun backupProblemText(problem: BackupProblem): String = when (problem) {
         stringResource(problem.reason.messageRes),
     )
     is BackupProblem.DateOutOfRange -> stringResource(R.string.settings_import_bad_date, problem.id)
+    is BackupProblem.InvalidRecurringRule -> stringResource(
+        R.string.settings_import_invalid_recurring,
+        problem.id,
+        stringResource(problem.reason.messageRes),
+    )
+    is BackupProblem.InvalidRecurringDate ->
+        stringResource(R.string.settings_import_bad_recurring_date, problem.id)
     is BackupProblem.BudgetLimitNotPositive ->
         stringResource(R.string.settings_import_bad_budget_limit, problem.id)
     is BackupProblem.InvalidYearMonth -> stringResource(
@@ -544,6 +552,7 @@ private val BackupTable.labelRes: Int
         BackupTable.CATEGORIES -> R.string.backup_table_category
         BackupTable.TRANSACTIONS -> R.string.backup_table_transaction
         BackupTable.MONTHLY_BUDGETS -> R.string.backup_table_budget
+        BackupTable.RECURRING_RULES -> R.string.backup_table_recurring
     }
 
 /** Destructive replacement is explicit before the SAF import picker can open. */

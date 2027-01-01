@@ -462,7 +462,9 @@ class SpendingViewModelTest {
 
         assertEquals("truckbudget-2026-11-EUR.csv", asked.requestExport())
 
-        // The picker outlives the process; the page comes back on the current month.
+        // The page moves on, and the picker outlives the process.
+        asked.next()
+        asked.await { it.period == DatePeriod.Month(december) }
         val restored = viewModel(handle)
         subscribe(restored)
         restored.await { it.period == DatePeriod.Month(december) }
@@ -496,6 +498,29 @@ class SpendingViewModelTest {
         assertEquals(DatePeriod.Day(today.value), vm.await { it.period.kind == PeriodKind.DAY }.period)
         today.value = today.value.plusDays(1)
         vm.await { it.period == DatePeriod.Day(today.value) }
+    }
+
+    @Test
+    fun theChosenPeriodAndCurrency_outliveTheProcess() = runTest {
+        accounts.insert(account("Card", "EUR", createdAt = 1))
+        accounts.insert(account("Dollars", "USD", createdAt = 2))
+        val handle = SavedStateHandle()
+        val vm = viewModel(handle)
+        subscribe(vm)
+        vm.await { it.currencyCode == "USD" }
+        val range = DatePeriod.Custom(LocalDate.of(2026, 3, 5), LocalDate.of(2026, 4, 9))
+        vm.selectCustomRange(range.start, range.end)
+        vm.selectCurrency("EUR")
+        vm.await { it.period == range && it.currencyCode == "EUR" }
+
+        val restored = viewModel(handle)
+        subscribe(restored)
+        restored.await { it.period == range && it.currencyCode == "EUR" }
+
+        // One saved in a form this build cannot read falls back to the current month.
+        val unreadable = viewModel(SavedStateHandle(mapOf("spending_selection" to "{}")))
+        subscribe(unreadable)
+        unreadable.await { it.period == DatePeriod.Month(december) }
     }
 
     @Test

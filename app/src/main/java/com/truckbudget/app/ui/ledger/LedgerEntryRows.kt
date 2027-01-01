@@ -71,6 +71,26 @@ internal fun DayHead(day: DaySection, currentYear: Int, moneyWidth: Dp) {
     val resources = LocalResources.current
     val spokenNets = day.nets.joinToString { MoneyFormat.spokenSigned(resources, it.minor, it.currencyCode) }
     val spoken = if (day.nets.isEmpty()) label else stringResource(R.string.a11y_day_net, label, spokenNets)
+    LedgerSectionHead(label, spoken, moneyWidth) {
+        day.nets.forEach { net ->
+            AmountLine(
+                figure = MoneyFormat.signed(net.minor, net.currencyCode),
+                currencyCode = net.currencyCode,
+                color = if (net.minor < 0) Ledger.colors.moneyOut else MaterialTheme.colorScheme.onSurfaceVariant,
+                small = true,
+            )
+        }
+    }
+}
+
+/** A head in the ledger's columns: [label] over the entries, [figures] over their amounts. */
+@Composable
+internal fun LedgerSectionHead(
+    label: String,
+    spoken: String,
+    moneyWidth: Dp,
+    figures: @Composable () -> Unit = {},
+) {
     val rule = Ledger.colors.ruleStrong
     val columnRule = Ledger.colors.rule
     val layoutDirection = LocalLayoutDirection.current
@@ -102,16 +122,7 @@ internal fun DayHead(day: DaySection, currentYear: Int, moneyWidth: Dp) {
         Column(
             modifier = Modifier.width(moneyWidth),
             horizontalAlignment = Alignment.End,
-        ) {
-            day.nets.forEach { net ->
-                AmountLine(
-                    figure = MoneyFormat.signed(net.minor, net.currencyCode),
-                    currencyCode = net.currencyCode,
-                    color = if (net.minor < 0) Ledger.colors.moneyOut else MaterialTheme.colorScheme.onSurfaceVariant,
-                    small = true,
-                )
-            }
-        }
+        ) { figures() }
     }
 }
 
@@ -165,7 +176,7 @@ internal fun EntryLine(
 }
 
 @Composable
-private fun EntryText(row: EntryRow, modifier: Modifier = Modifier) {
+internal fun EntryText(row: EntryRow, modifier: Modifier = Modifier) {
     val isTransfer = row.type == TransactionType.TRANSFER
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -212,7 +223,7 @@ private fun EntryText(row: EntryRow, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun EntryAmount(row: EntryRow) {
+internal fun EntryAmount(row: EntryRow) {
     when (row.type) {
         TransactionType.EXPENSE -> AmountLine(
             figure = MoneyFormat.MINUS + MoneyFormat.unsigned(row.amountMinor, row.currencyCode),
@@ -276,7 +287,7 @@ internal fun AmountLine(figure: String, currencyCode: String, color: Color, smal
 }
 
 @Composable
-private fun entryDescription(row: EntryRow): String {
+internal fun entryDescription(row: EntryRow): String {
     val resources = LocalResources.current
     return when (row.type) {
         TransactionType.TRANSFER -> {

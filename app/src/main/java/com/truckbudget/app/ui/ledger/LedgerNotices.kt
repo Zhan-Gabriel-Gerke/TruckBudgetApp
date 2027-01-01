@@ -29,6 +29,15 @@ sealed interface LedgerMessage {
 
     /** A delete finished failing after its slip had been closed; the entry is still there. */
     data object DeleteFailed : LedgerMessage
+
+    /**
+     * A due entry was not written in and is still due; [reason] is the repository's verdict, or
+     * `null` for an unexpected failure.
+     */
+    data class WriteInFailed(val reason: ValidationReason?) : LedgerMessage
+
+    /** A repeating entry could not be skipped or stopped; it is as it was. */
+    data object RepeatChangeFailed : LedgerMessage
 }
 
 /**

@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -38,9 +39,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +90,7 @@ private const val HEAD_SCROLL_COLUMNS = 3.25f
  * day. [ruleInId] names an entry that has just been written; it rules in, then
  * [onRuleInFinished] fires. While a search is open, its panel takes the place of the head and
  * only the entries found are ruled below; the back gesture returns to the whole ledger.
+ * Repeating entries that have come due wait above the newest day.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,7 +105,9 @@ fun LedgerScreen(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     searchActions: LedgerSearchActions = LedgerSearchActions(),
+    recurringActions: RecurringActions = RecurringActions(),
 ) {
+    var showsRepeating by rememberSaveable { mutableStateOf(false) }
     // Without an active account the page only says how to open one.
     val search = state.search.takeIf { state.hasAccounts }
     BackHandler(enabled = search != null, onBack = searchActions.onClose)
@@ -129,6 +135,11 @@ fun LedgerScreen(
                     }
                 },
                 actions = {
+                    if (search == null && state.hasAccounts && state.repeating.isNotEmpty()) {
+                        IconButton(onClick = { showsRepeating = true }) {
+                            Icon(Icons.Outlined.EventRepeat, contentDescription = stringResource(R.string.repeat_title))
+                        }
+                    }
                     if (search == null && state.hasAccounts && state.hasEntries) {
                         IconButton(onClick = searchActions.onOpen) {
                             Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.search_title))
@@ -179,7 +190,7 @@ fun LedgerScreen(
                 else -> {
                     LedgerHead(state.accounts)
                     DoubleRule()
-                    if (!state.hasEntries) {
+                    if (!state.hasEntries && state.due.isEmpty()) {
                         EmptyPage(
                             title = stringResource(R.string.ledger_empty_entries_title),
                             body = stringResource(R.string.ledger_empty_entries_body),
@@ -191,11 +202,25 @@ fun LedgerScreen(
                             onRuleInFinished = onRuleInFinished,
                             onEntryClick = onEntryClick,
                             listState = listState,
+                            recurringActions = recurringActions,
                         )
                     }
                 }
             }
         }
+        }
+    }
+    if (showsRepeating) {
+        if (state.repeating.isNotEmpty()) {
+            RepeatingSheet(
+                rows = state.repeating,
+                currentYear = state.currentYear,
+                onStop = recurringActions.onStop,
+                onDismiss = { showsRepeating = false },
+            )
+        } else if (!state.isLoading) {
+            // The last one was stopped: the slip closes, and stays closed when another is made.
+            LaunchedEffect(Unit) { showsRepeating = false }
         }
     }
 }
@@ -307,9 +332,12 @@ private fun LedgerEntries(
     onRuleInFinished: () -> Unit,
     onEntryClick: (Long) -> Unit,
     listState: LazyListState,
+    recurringActions: RecurringActions = RecurringActions(),
 ) {
-    val keys = remember(state.days) {
+    val keys = remember(state.days, state.due) {
         buildList {
+            if (state.due.isNotEmpty()) add(DUE_HEAD_KEY)
+            state.due.forEach { add(dueKey(it.id)) }
             state.days.forEach { day ->
                 add(dayKey(day.epochDay))
                 day.entries.forEach { add(it.id) }
@@ -323,6 +351,17 @@ private fun LedgerEntries(
         val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == index }
         if (!visible) listState.scrollToItem((index - 1).coerceAtLeast(0))
     }
+    // The list holds on to its first visible line, so an entry that comes due while the ledger is
+    // at the top would land out of sight above it.
+    val dueIds = remember(state.due) { state.due.mapTo(HashSet()) { it.id } }
+    val shownDueIds = remember { mutableSetOf<Long>().apply { addAll(dueIds) } }
+    SideEffect {
+        val isNewlyDue = dueIds.any { it !in shownDueIds }
+        if (isNewlyDue && listState.firstVisibleItemIndex == 0) listState.requestScrollToItem(0)
+        shownDueIds.clear()
+        shownDueIds.addAll(dueIds)
+    }
+    val dueActions = rememberSingleTaps(recurringActions)
     val reduceMotion = Ledger.reduceMotion
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -332,6 +371,25 @@ private fun LedgerEntries(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 96.dp),
     ) {
+        if (state.due.isNotEmpty()) {
+            item(key = DUE_HEAD_KEY, contentType = "day") {
+                val label = stringResource(R.string.repeat_section_due)
+                LedgerSectionHead(label, spoken = label, moneyWidth = moneyWidth)
+            }
+            items(state.due, key = { dueKey(it.id) }, contentType = { "due" }) { row ->
+                DueLine(
+                    row = row,
+                    currentYear = state.currentYear,
+                    moneyWidth = moneyWidth,
+                    actions = dueActions,
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = null,
+                        fadeOutSpec = null,
+                        placementSpec = if (reduceMotion) null else tween(220),
+                    ),
+                )
+            }
+        }
         state.days.forEach { day ->
             item(key = dayKey(day.epochDay), contentType = "day") {
                 DayHead(day, state.currentYear, moneyWidth)
@@ -354,6 +412,10 @@ private fun LedgerEntries(
     }
     }
 }
+
+private const val DUE_HEAD_KEY = "due"
+
+private fun dueKey(ruleId: Long) = "due-$ruleId"
 
 private fun dayKey(epochDay: Long) = "day-$epochDay"
 

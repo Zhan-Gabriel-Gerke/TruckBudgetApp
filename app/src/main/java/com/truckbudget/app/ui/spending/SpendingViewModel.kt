@@ -20,6 +20,7 @@ import com.truckbudget.app.time.LocalDays
 import com.truckbudget.app.ui.common.defaultPageCurrency
 import com.truckbudget.app.ui.navigation.SpendingRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.DateTimeException
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -132,6 +133,17 @@ private data class Selection(
         DatePeriod.containing(kind, anchorOn(today) ?: today, firstDayOfWeek, custom)
 }
 
+/** [Selection] as plain values, saved with the page so that it outlives the process. */
+@Serializable
+private data class SavedSelection(
+    val kind: PeriodKind,
+    val anchorEpochDay: Long?,
+    val customStartEpochDay: Long?,
+    val customEndEpochDay: Long?,
+    val currencyCode: String?,
+    val handoffMonth: String?,
+)
+
 private data class PageContext(
     val hasAccounts: Boolean,
     val currencies: List<String>,
@@ -186,6 +198,9 @@ class SpendingViewModel @Inject constructor(
         viewModelScope.launch {
             val today = localDays.today().first()
             selection.update { it.pinned(today) }
+        }
+        viewModelScope.launch {
+            selection.collect { savedStateHandle[SELECTION_KEY] = encodeSelection(it) }
         }
     }
 
@@ -365,8 +380,45 @@ class SpendingViewModel @Inject constructor(
     private companion object {
         const val EXPORT_KEY = "spending_export"
 
-        /** The hand-off from Budgets: that month and currency, when the route carries them. */
+        const val SELECTION_KEY = "spending_selection"
+
+        fun encodeSelection(selection: Selection): String = Json.encodeToString(
+            SavedSelection(
+                kind = selection.kind,
+                anchorEpochDay = selection.anchor?.toEpochDay(),
+                customStartEpochDay = selection.custom?.startEpochDay,
+                customEndEpochDay = selection.custom?.endEpochDay,
+                currencyCode = selection.currencyCode,
+                handoffMonth = selection.handoffMonth?.toString(),
+            ),
+        )
+
+        /** `null` for a selection saved by another build that cannot be read. */
+        fun decodeSelection(saved: String): Selection? = try {
+            val values = Json.decodeFromString<SavedSelection>(saved)
+            Selection(
+                kind = values.kind,
+                anchor = values.anchorEpochDay?.let(LocalDate::ofEpochDay),
+                custom = DatePeriod.fromBounds(
+                    PeriodKind.CUSTOM,
+                    values.customStartEpochDay,
+                    values.customEndEpochDay,
+                ) as? DatePeriod.Custom,
+                currencyCode = values.currencyCode,
+                handoffMonth = values.handoffMonth?.let(YearMonth::parse),
+            )
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: DateTimeException) {
+            null
+        }
+
+        /**
+         * What was last chosen on this page, or the hand-off from Budgets: that month and
+         * currency, when the route carries them.
+         */
         fun initialSelection(savedStateHandle: SavedStateHandle): Selection {
+            savedStateHandle.get<String>(SELECTION_KEY)?.let(::decodeSelection)?.let { return it }
             val route = runCatching { savedStateHandle.toRoute<SpendingRoute>() }.getOrNull()
                 ?: return Selection()
             val month = route.month?.let {

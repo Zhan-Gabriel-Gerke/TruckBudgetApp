@@ -7,8 +7,10 @@ import com.truckbudget.app.data.db.DbTestSupport
 import com.truckbudget.app.data.db.DbTestSupport.awaitValue
 import com.truckbudget.app.data.db.DbTestSupport.day
 import com.truckbudget.app.data.repo.AccountRepository
+import com.truckbudget.app.data.repo.RecurringRepository
 import com.truckbudget.app.data.repo.TransactionRepository
 import com.truckbudget.app.domain.model.Transaction
+import com.truckbudget.app.domain.model.RepeatFrequency
 import com.truckbudget.app.domain.model.TransactionType
 import com.truckbudget.app.R
 import com.truckbudget.app.domain.service.ValidationReason
@@ -46,6 +48,7 @@ class LedgerViewModelTest {
     private lateinit var db: AppDatabase
     private lateinit var accounts: AccountRepository
     private lateinit var transactions: TransactionRepository
+    private lateinit var recurring: RecurringRepository
     private lateinit var vm: LedgerViewModel
 
     /** "Today" as the test sets it; the production ticker moves it at local midnight. */
@@ -59,11 +62,12 @@ class LedgerViewModelTest {
         val clock = DbTestSupport.fixedClock()
         accounts = AccountRepository(db, clock)
         transactions = TransactionRepository(db, clock)
+        recurring = RecurringRepository(db, transactions)
         vm = viewModel()
     }
 
     private fun viewModel(handle: SavedStateHandle = SavedStateHandle()) =
-        mainDispatcher.track(LedgerViewModel(handle, accounts, transactions, LocalDays { today }, notices, Dispatchers.Default))
+        mainDispatcher.track(LedgerViewModel(handle, accounts, transactions, recurring, LocalDays { today }, notices, Dispatchers.Default))
 
     @After
     fun tearDown() {
@@ -212,6 +216,55 @@ class LedgerViewModelTest {
         assertNull(vm.uiState.awaitValue { it.undo == null }.undo)
         assertTrue(transactions.observeFeed().first().isEmpty())
     }
+
+    @Test
+    fun aRepeatingEntry_waitsUntilItsDay_andWritingItInMovesItOn() = runTest {
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        val eur = accounts.insert(account("Card", "EUR", initial = 100_00))
+        recurring.insertRepeating(expense(eur, 10_00, day(2026, 12, 6)).copy(note = "Gym"), RepeatFrequency.WEEKLY)
+
+        val waiting = vm.uiState.awaitValue { it.repeating.size == 1 }
+        assertTrue(waiting.due.isEmpty())
+        today.value = LocalDate.of(2026, 12, 13)
+        val due = vm.uiState.awaitValue { it.due.size == 1 }.due.single()
+        assertEquals("Gym", due.entry.note)
+        assertEquals(day(2026, 12, 13), due.nextEpochDay)
+
+        // The due line gives way to an open search.
+        vm.openSearch()
+        vm.uiState.awaitValue { it.search != null && it.due.isEmpty() && it.repeating.size == 1 }
+        vm.closeSearch()
+        vm.uiState.awaitValue { it.search == null && it.due.size == 1 }
+
+        vm.writeDue(due.id, due.nextEpochDay)
+        vm.writeDue(due.id, due.nextEpochDay)
+        mainDispatcher.stopViewModels()
+
+        assertEquals(listOf(day(2026, 12, 13), day(2026, 12, 6)), feed().map { it.dateEpochDay })
+        assertEquals(day(2026, 12, 20), recurring.observeAll().first().single().rule.nextEpochDay)
+    }
+
+    @Test
+    fun aDueEntryThatIsRefused_saysWhy_andCanBeSkippedOrStopped() = runTest {
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        val eur = accounts.insert(account("Card", "EUR", createdAt = 1))
+        accounts.insert(account("Cash", "EUR", createdAt = 2))
+        recurring.insertRepeating(expense(eur, 10_00, day(2026, 12, 1)), RepeatFrequency.WEEKLY)
+        accounts.archive(eur)
+        val due = vm.uiState.awaitValue { it.due.size == 1 && it.accounts.size == 1 }.due.single()
+
+        vm.writeDue(due.id, due.nextEpochDay)
+        val message = vm.uiState.awaitValue { it.message != null }.message!!
+        assertEquals(LedgerMessage.WriteInFailed(ValidationReason.ACCOUNT_ARCHIVED), message.message)
+
+        vm.skipDue(due.id, due.nextEpochDay)
+        vm.uiState.awaitValue { it.due.isEmpty() && it.repeating.single().nextEpochDay == day(2026, 12, 15) }
+        vm.stopRepeating(due.id)
+        vm.uiState.awaitValue { it.repeating.isEmpty() }
+        assertEquals(1, feed().size)
+    }
+
+    private suspend fun feed() = transactions.observeFeed().first().map { it.transaction }
 
     @Test
     fun undo_ofAnEntryOnAnAccountArchivedSince_succeeds() = runTest {

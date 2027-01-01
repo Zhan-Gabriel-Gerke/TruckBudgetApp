@@ -33,6 +33,13 @@ fun LedgerRoute(
         onOpenFirstAccount = onOpenFirstAccount,
         snackbarHostState = snackbarHostState,
         modifier = modifier,
+        recurringActions = remember(ledgerViewModel) {
+            RecurringActions(
+                onWriteIn = ledgerViewModel::writeDue,
+                onSkip = ledgerViewModel::skipDue,
+                onStop = ledgerViewModel::stopRepeating,
+            )
+        },
         searchActions = remember(ledgerViewModel) {
             LedgerSearchActions(
                 onOpen = ledgerViewModel::openSearch,

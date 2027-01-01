@@ -37,8 +37,8 @@ object AppModule {
     }
 
     /**
-     * The production database. New databases are seeded with the default categories. There are
-     * no migrations yet and no destructive fallback: a schema change needs a real migration.
+     * The production database. New databases are seeded with the default categories. Older ones
+     * are migrated; there is no destructive fallback, so every schema change needs a migration.
      */
     @Provides
     @Singleton
@@ -46,6 +46,7 @@ object AppModule {
         @ApplicationContext context: Context,
     ): AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.DATABASE_NAME)
         .addCallback(DatabaseSeeder())
+        .addMigrations(*AppDatabase.MIGRATIONS)
         .build()
 
     @Provides

@@ -11,6 +11,8 @@ import com.truckbudget.app.data.db.entity.BudgetWithSpent
 import com.truckbudget.app.data.db.entity.CategoryExpense
 import com.truckbudget.app.data.db.entity.MonthlyBudgetEntity
 import com.truckbudget.app.data.db.entity.TransactionEntity
+import com.truckbudget.app.data.db.entity.RecurringRuleEntity
+import com.truckbudget.app.data.db.entity.RecurringRuleWithDetails
 import com.truckbudget.app.data.db.entity.TransactionWithDetails
 import com.truckbudget.app.data.repo.toDomain
 import com.truckbudget.app.data.settings.ThemeMode
@@ -25,6 +27,7 @@ import com.truckbudget.app.ui.spending.CategoryTransactionsPage
 import com.truckbudget.app.ui.spending.CategoryTransactionsUiState
 import com.truckbudget.app.ui.spending.SpendingPage
 import com.truckbudget.app.ui.spending.SpendingUiState
+import com.truckbudget.app.domain.model.RepeatFrequency
 import com.truckbudget.app.domain.model.TransactionType
 import com.truckbudget.app.domain.service.MoneyParseError
 import com.truckbudget.app.ui.accounts.AccountsUiState
@@ -129,6 +132,58 @@ object SyntheticFixtures {
         today = TODAY,
     )
 
+    private fun rule(
+        frequency: RepeatFrequency,
+        next: LocalDate,
+        entry: TransactionWithDetails,
+    ) = RecurringRuleWithDetails(
+        rule = entry.transaction.let { t ->
+            RecurringRuleEntity(
+                id = t.id,
+                type = t.type,
+                amountMinor = t.amountMinor,
+                accountId = t.accountId,
+                targetAccountId = t.targetAccountId,
+                targetAmountMinor = t.targetAmountMinor,
+                categoryId = t.categoryId,
+                note = t.note,
+                frequency = frequency,
+                anchorEpochDay = t.dateEpochDay,
+                nextEpochDay = next.toEpochDay(),
+                createdAtUtc = t.createdAtUtc,
+            )
+        },
+        accountName = entry.accountName,
+        targetAccountName = entry.targetAccountName,
+        categoryName = entry.categoryName,
+        categoryIconKey = entry.categoryIconKey,
+    )
+
+    /** Two repeating entries due, and one more to come next month. */
+    val ledgerDue: LedgerUiState = LedgerViewModel.buildState(
+        active = accounts.map { AccountWithBalance(it, balances.getValue(it.id)) },
+        all = accounts.map { it.toDomain() },
+        feed = feed,
+        today = TODAY,
+        rules = listOf(
+            rule(
+                RepeatFrequency.MONTHLY,
+                LocalDate.of(2026, 12, 10),
+                row(1, TransactionType.EXPENSE, 64_20, 1, today - 32, categoryId = 5, note = "Electricity"),
+            ),
+            rule(
+                RepeatFrequency.WEEKLY,
+                TODAY,
+                row(2, TransactionType.TRANSFER, 25_00, 1, today - 7, target = 4),
+            ),
+            rule(
+                RepeatFrequency.MONTHLY,
+                LocalDate.of(2027, 1, 11),
+                row(3, TransactionType.INCOME, 2_450_00, 1, today - 1, categoryId = 15),
+            ),
+        ),
+    )
+
     private fun searching(form: LedgerSearchForm) = LedgerViewModel.buildState(
         active = accounts.map { AccountWithBalance(it, balances.getValue(it.id)) },
         all = accounts.map { it.toDomain() },
@@ -191,6 +246,8 @@ object SyntheticFixtures {
         dateEpochDay = today,
         note = "Cash for the trip",
     )
+
+    val sheetRepeat = sheetTransferFx.copy(targetAccountId = 4, targetAmountInput = "", repeat = RepeatFrequency.MONTHLY)
 
     val sheetError = sheetExpense.copy(
         amountInput = "12.345",
@@ -452,7 +509,7 @@ object SyntheticFixtures {
 
     val settingsImportSuccess = settings.copy(
         biometricLockEnabled = true,
-        notice = SettingsNotice.ImportSucceeded(BackupCounts(5, 20, 142, 5)),
+        notice = SettingsNotice.ImportSucceeded(BackupCounts(5, 20, 142, 5, 3)),
     )
 
     val settingsImportBusy = settings.copy(operation = SettingsOperation.IMPORT)

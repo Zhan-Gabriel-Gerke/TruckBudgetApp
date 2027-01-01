@@ -123,6 +123,15 @@ class SpendingTrendCalculatorTest {
     }
 
     @Test
+    fun aDateFarFromTheRest_getsNoTrend_ratherThanMillionsOfColumns() {
+        val far = listOf(day(date(2026, 1, 1), 5), day(LocalDate.MAX, 5))
+        assertNull(SpendingTrendCalculator.build(DatePeriod.AllTime, far, monday))
+        fun years(count: Int) = listOf(day(date(2000, 1, 1), 5), day(date(2000 + count - 1, 1, 1), 5))
+        assertEquals(200, SpendingTrendCalculator.build(DatePeriod.AllTime, years(200), monday)!!.buckets.size)
+        assertNull(SpendingTrendCalculator.build(DatePeriod.AllTime, years(201), monday))
+    }
+
+    @Test
     fun aBucketPastLong_throws() {
         assertThrows(ArithmeticException::class.java) {
             SpendingTrendCalculator.build(

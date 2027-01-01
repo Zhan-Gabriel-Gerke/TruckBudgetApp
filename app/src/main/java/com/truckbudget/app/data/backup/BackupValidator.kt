@@ -3,13 +3,17 @@ package com.truckbudget.app.data.backup
 import com.truckbudget.app.data.db.entity.AccountEntity
 import com.truckbudget.app.data.db.entity.CategoryEntity
 import com.truckbudget.app.data.db.entity.MonthlyBudgetEntity
+import com.truckbudget.app.data.db.entity.RecurringRuleEntity
 import com.truckbudget.app.data.db.entity.TransactionEntity
 import com.truckbudget.app.data.repo.toDomain
 import com.truckbudget.app.domain.model.AccountType
 import com.truckbudget.app.domain.model.CategoryType
+import com.truckbudget.app.domain.model.RepeatFrequency
 import com.truckbudget.app.domain.model.TransactionType
 import com.truckbudget.app.domain.service.CurrencyScale
+import com.truckbudget.app.domain.service.RecurrenceSchedule
 import com.truckbudget.app.domain.service.TransactionValidator
+import com.truckbudget.app.domain.service.ValidationReason
 import com.truckbudget.app.domain.service.ValidationResult
 import java.time.LocalDate
 import java.time.YearMonth
@@ -21,6 +25,7 @@ internal data class BackupSnapshot(
     val categories: List<CategoryEntity>,
     val transactions: List<TransactionEntity>,
     val monthlyBudgets: List<MonthlyBudgetEntity>,
+    val recurringRules: List<RecurringRuleEntity>,
 ) {
     val counts: BackupCounts
         get() = BackupCounts(
@@ -28,6 +33,7 @@ internal data class BackupSnapshot(
             categories = categories.size,
             transactions = transactions.size,
             monthlyBudgets = monthlyBudgets.size,
+            recurringRules = recurringRules.size,
         )
 }
 
@@ -39,7 +45,7 @@ internal data class BackupSnapshot(
  * The one deliberate difference from normal writes: archived accounts and categories may be
  * referenced, because a backup holds history. Transactions pass through [TransactionValidator]
  * with `existing` set to the transaction itself, the same way a restore of a deleted row does,
- * which accepts archived references and nothing else. Budgets may likewise use an archived
+ * which accepts archived references and nothing else. Repeating entries pass the same way. Budgets may likewise use an archived
  * expense category.
  */
 internal object BackupValidator {
@@ -69,6 +75,7 @@ internal object BackupValidator {
         checkIds(BackupTable.CATEGORIES, file.categories.map { it.id })
         checkIds(BackupTable.TRANSACTIONS, file.transactions.map { it.id })
         checkIds(BackupTable.MONTHLY_BUDGETS, file.monthlyBudgets.map { it.id })
+        checkIds(BackupTable.RECURRING_RULES, file.recurringRules.map { it.id })
 
         val accounts = file.accounts.map(::toAccount)
         val categories = file.categories.map(::toCategory)
@@ -76,7 +83,8 @@ internal object BackupValidator {
         val categoriesById = categories.associateBy { it.id }
         val transactions = file.transactions.map { toTransaction(it, accountsById, categoriesById) }
         val budgets = toBudgets(file.monthlyBudgets, categoriesById)
-        return BackupSnapshot(accounts, categories, transactions, budgets)
+        val rules = file.recurringRules.map { toRecurringRule(it, accountsById, categoriesById) }
+        return BackupSnapshot(accounts, categories, transactions, budgets, rules)
     }
 
     private fun checkIds(table: BackupTable, ids: List<Long>) {
@@ -119,6 +127,7 @@ internal object BackupValidator {
         dto: TransactionDto,
         accountsById: Map<Long, AccountEntity>,
         categoriesById: Map<Long, CategoryEntity>,
+        invalid: (ValidationReason) -> BackupProblem = { BackupProblem.InvalidTransaction(dto.id, it) },
     ): TransactionEntity {
         val type = enumByName<TransactionType>(dto.type, "transaction ${dto.id} type")
         if (dto.dateEpochDay !in MIN_EPOCH_DAY..MAX_EPOCH_DAY) {
@@ -148,13 +157,59 @@ internal object BackupValidator {
             existing = draft,
         )
         if (result is ValidationResult.Invalid) {
-            reject(BackupProblem.InvalidTransaction(dto.id, result.reason))
+            reject(invalid(result.reason))
         }
         // Stored the way TransactionRepository stores every transfer.
         val isRedundantTargetAmount = type == TransactionType.TRANSFER &&
             account?.currencyCode == targetAccount?.currencyCode &&
             dto.targetAmountMinor == dto.amountMinor
         return if (isRedundantTargetAmount) entity.copy(targetAmountMinor = null) else entity
+    }
+
+    /** A rule is checked as the entry it would write next. */
+    private fun toRecurringRule(
+        dto: RecurringRuleDto,
+        accountsById: Map<Long, AccountEntity>,
+        categoriesById: Map<Long, CategoryEntity>,
+    ): RecurringRuleEntity {
+        val frequency = enumByName<RepeatFrequency>(dto.frequency, "recurring rule ${dto.id} frequency")
+        val inRange = MIN_EPOCH_DAY..MAX_EPOCH_DAY
+        if (dto.anchorEpochDay !in inRange || dto.nextEpochDay !in inRange ||
+            !RecurrenceSchedule.isDueDate(frequency, dto.anchorEpochDay, dto.nextEpochDay)
+        ) {
+            reject(BackupProblem.InvalidRecurringDate(dto.id))
+        }
+        val entry = toTransaction(
+            dto = TransactionDto(
+                id = dto.id,
+                type = dto.type,
+                amountMinor = dto.amountMinor,
+                accountId = dto.accountId,
+                targetAccountId = dto.targetAccountId,
+                targetAmountMinor = dto.targetAmountMinor,
+                categoryId = dto.categoryId,
+                dateEpochDay = dto.nextEpochDay,
+                note = dto.note,
+                createdAtUtc = dto.createdAtUtc,
+            ),
+            accountsById = accountsById,
+            categoriesById = categoriesById,
+            invalid = { BackupProblem.InvalidRecurringRule(dto.id, it) },
+        )
+        return RecurringRuleEntity(
+            id = entry.id,
+            type = entry.type,
+            amountMinor = entry.amountMinor,
+            accountId = entry.accountId,
+            targetAccountId = entry.targetAccountId,
+            targetAmountMinor = entry.targetAmountMinor,
+            categoryId = entry.categoryId,
+            note = entry.note,
+            frequency = frequency,
+            anchorEpochDay = dto.anchorEpochDay,
+            nextEpochDay = entry.dateEpochDay,
+            createdAtUtc = entry.createdAtUtc,
+        )
     }
 
     private fun toBudgets(

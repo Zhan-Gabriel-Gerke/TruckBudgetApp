@@ -11,15 +11,19 @@ import com.truckbudget.app.data.db.MutableClock
 import com.truckbudget.app.data.db.entity.AccountEntity
 import com.truckbudget.app.data.db.entity.CategoryEntity
 import com.truckbudget.app.data.db.entity.MonthlyBudgetEntity
+import com.truckbudget.app.data.db.entity.RecurringRuleEntity
 import com.truckbudget.app.data.db.entity.TransactionEntity
 import com.truckbudget.app.data.repo.AccountRepository
 import com.truckbudget.app.data.repo.BudgetRepository
 import com.truckbudget.app.data.repo.CategoryRepository
+import com.truckbudget.app.data.repo.RecurringRepository
 import com.truckbudget.app.data.repo.TransactionRepository
 import com.truckbudget.app.domain.model.Category
 import com.truckbudget.app.domain.model.CategoryType
 import com.truckbudget.app.domain.model.MonthlyBudget
+import com.truckbudget.app.domain.model.RepeatFrequency
 import com.truckbudget.app.domain.model.Transaction
+import com.truckbudget.app.domain.model.TransactionType
 import com.truckbudget.app.domain.service.ValidationReason
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -108,6 +112,13 @@ class BackupServiceTest {
         budgets.upsert(MonthlyBudget(categoryId = fuel, yearMonth = "2026-11", currencyCode = "USD", limitMinor = 90_00))
         budgets.upsert(MonthlyBudget(categoryId = 2, yearMonth = "2026-12", currencyCode = "JPY", limitMinor = 20_000))
 
+        // Two that repeat: one of them on the account and category archived below.
+        val recurring = RecurringRepository(target, transactions)
+        clock.advanceMillis(1_000)
+        recurring.insertRepeating(expense(oldEur, 2_00, category = fuel, date = day(2026, 10, 31)), RepeatFrequency.MONTHLY)
+        recurring.insertRepeating(transfer(eur, usd, 10_00, targetAmount = 10_80).copy(note = "Trip"), RepeatFrequency.WEEKLY)
+        recurring.skipDue(1, day(2026, 11, 30))
+
         accounts.archive(oldEur)
         categories.archive(fuel)
     }
@@ -121,7 +132,7 @@ class BackupServiceTest {
 
         val result = BackupService(fresh, clock, Dispatchers.IO).import(ByteArrayInputStream(json))
 
-        assertEquals(ImportResult.Success(BackupCounts(4, 21, 7, 3)), result)
+        assertEquals(ImportResult.Success(BackupCounts(4, 21, 9, 3, 2)), result)
         assertEquals(dump(db), dump(fresh))
         assertEquals(balances(db), balances(fresh))
     }
@@ -138,7 +149,7 @@ class BackupServiceTest {
         assertEquals(100_00L, transfer.amountMinor)
         assertEquals(108_37L, transfer.targetAmountMinor)
         assertEquals(usd, transfer.targetAccountId)
-        assertEquals("Weekly shop ✓", restored.transactions.single { it.note != null }.note)
+        assertEquals("Weekly shop ✓", restored.transactions.single { it.type == TransactionType.EXPENSE && it.note != null }.note)
         assertTrue(restored.monthlyBudgets.any { it.categoryId == fuel })
     }
 
@@ -225,8 +236,8 @@ class BackupServiceTest {
     fun export_writesTheVersionedFormatWithEveryColumn() = runTest {
         val root = BackupFormat.json.parseToJsonElement(exportToBytes().decodeToString()).jsonObject
 
-        assertEquals(JsonPrimitive(1), root["schemaVersion"])
-        assertEquals(JsonPrimitive(DbTestSupport.NOW.toEpochMilli() + 7_003), root["exportedAtUtc"])
+        assertEquals(JsonPrimitive(2), root["schemaVersion"])
+        assertEquals(JsonPrimitive(DbTestSupport.NOW.toEpochMilli() + 8_003), root["exportedAtUtc"])
         assertEquals(
             setOf("id", "name", "type", "currency_code", "initial_balance_minor", "is_archived", "created_at_utc"),
             root["accounts"]!!.jsonArray.first().jsonObject.keys,
@@ -246,6 +257,25 @@ class BackupServiceTest {
             setOf("id", "category_id", "year_month", "currency_code", "limit_minor"),
             root["monthlyBudgets"]!!.jsonArray.first().jsonObject.keys,
         )
+        assertEquals(
+            setOf(
+                "id", "type", "amount_minor", "account_id", "target_account_id", "target_amount_minor",
+                "category_id", "note", "frequency", "anchor_epoch_day", "next_epoch_day", "created_at_utc",
+            ),
+            root["recurringRules"]!!.jsonArray.first().jsonObject.keys,
+        )
+    }
+
+    @Test
+    fun import_readsAVersion1File_asOneWithoutRepeatingEntries() = runTest {
+        val before = dump(db)
+        val json = mutateTree { JsonObject(it - "recurringRules" + ("schemaVersion" to JsonPrimitive(1))) }
+
+        val result = service.import(ByteArrayInputStream(json))
+
+        assertEquals(ImportResult.Success(BackupCounts(4, 21, 9, 3, 0)), result)
+        // Including those the database had: an import replaces everything.
+        assertEquals(before.copy(recurringRules = emptyList()), dump(db))
     }
 
     @Test
@@ -269,8 +299,8 @@ class BackupServiceTest {
 
     @Test
     fun rejects_aNewerSchemaVersion() = runTest {
-        val json = mutateTree { JsonObject(it + ("schemaVersion" to JsonPrimitive(2))) }
-        assertRejected(json, ImportResult.UnsupportedVersion(2))
+        val json = mutateTree { JsonObject(it + ("schemaVersion" to JsonPrimitive(3))) }
+        assertRejected(json, ImportResult.UnsupportedVersion(3))
     }
 
     @Test
@@ -293,6 +323,8 @@ class BackupServiceTest {
     @Test
     fun rejects_missingKeys() = runTest {
         assertMalformed(mutateTree { JsonObject(it - "monthlyBudgets") })
+        // Required since version 2.
+        assertMalformed(mutateTree { JsonObject(it - "recurringRules") })
         assertMalformed(
             mutateTree { root ->
                 val rows = root["transactions"]!!.jsonArray.map { JsonObject(it.jsonObject - "note") }
@@ -415,6 +447,29 @@ class BackupServiceTest {
     }
 
     @Test
+    fun rejects_invalidRepeatingEntries() = runTest {
+        suspend fun withRule(change: (RecurringRuleDto) -> RecurringRuleDto): ByteArray =
+            mutate { f -> f.copy(recurringRules = f.recurringRules.map { if (it.id == 1L) change(it) else it }) }
+
+        assertMalformed(withRule { it.copy(frequency = "DAILY") })
+        assertInvalid(withRule { it.copy(nextEpochDay = it.nextEpochDay + 1) }, BackupProblem.InvalidRecurringDate(1))
+        assertInvalid(withRule { it.copy(nextEpochDay = it.anchorEpochDay) }, BackupProblem.InvalidRecurringDate(1))
+        assertInvalid(withRule { it.copy(anchorEpochDay = Long.MIN_VALUE) }, BackupProblem.InvalidRecurringDate(1))
+        assertInvalid(
+            withRule { it.copy(amountMinor = 0) },
+            BackupProblem.InvalidRecurringRule(1, ValidationReason.AMOUNT_NOT_POSITIVE),
+        )
+        assertInvalid(
+            withRule { it.copy(accountId = 999) },
+            BackupProblem.InvalidRecurringRule(1, ValidationReason.ACCOUNT_NOT_FOUND),
+        )
+        assertInvalid(
+            mutate { f -> f.copy(recurringRules = f.recurringRules + f.recurringRules.last()) },
+            BackupProblem.DuplicateId(BackupTable.RECURRING_RULES, 2),
+        )
+    }
+
+    @Test
     fun rejects_invalidBudgets() = runTest {
         suspend fun withBudget(change: (MonthlyBudgetDto) -> MonthlyBudgetDto): ByteArray =
             mutate { f -> f.copy(monthlyBudgets = f.monthlyBudgets.map { if (it.id == 1L) change(it) else it }) }
@@ -459,11 +514,12 @@ class BackupServiceTest {
         val categories: List<CategoryEntity>,
         val transactions: List<TransactionEntity>,
         val monthlyBudgets: List<MonthlyBudgetEntity>,
+        val recurringRules: List<RecurringRuleEntity>,
     )
 
     private suspend fun dump(target: AppDatabase): Dump {
         val dao = target.backupDao()
-        return Dump(dao.allAccounts(), dao.allCategories(), dao.allTransactions(), dao.allMonthlyBudgets())
+        return Dump(dao.allAccounts(), dao.allCategories(), dao.allTransactions(), dao.allMonthlyBudgets(), dao.allRecurringRules())
     }
 
     /** Every account's balance, archived ones included, computed in SQL as in section 5.1. */

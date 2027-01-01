@@ -8,6 +8,7 @@ data class BackupCounts(
     val categories: Int,
     val transactions: Int,
     val monthlyBudgets: Int,
+    val recurringRules: Int,
 )
 
 /** The outcome of [BackupService.import]. Every [Failure] leaves the database untouched. */
@@ -18,7 +19,7 @@ sealed interface ImportResult {
 
     sealed interface Failure : ImportResult
 
-    /** The file's `schemaVersion` is not one this build reads (only 1 is). */
+    /** The file's `schemaVersion` is not one this build reads (1 and 2 are). */
     data class UnsupportedVersion(val schemaVersion: Long) : Failure
 
     /**
@@ -46,6 +47,7 @@ enum class BackupTable {
     CATEGORIES,
     TRANSACTIONS,
     MONTHLY_BUDGETS,
+    RECURRING_RULES,
 }
 
 /** The first data rule a backup file breaks. Ids are the file's own row ids. */
@@ -75,6 +77,12 @@ sealed interface BackupProblem {
 
     /** A transaction's `date_epoch_day` is outside the range of a date. */
     data class DateOutOfRange(val id: Long, val dateEpochDay: Long) : BackupProblem
+
+    /** A repeating entry breaks a rule of the transaction validator, as [InvalidTransaction]. */
+    data class InvalidRecurringRule(val id: Long, val reason: ValidationReason) : BackupProblem
+
+    /** A repeating entry's next date is not one of its due dates. */
+    data class InvalidRecurringDate(val id: Long) : BackupProblem
 
     /** A budget's `limit_minor` is not strictly greater than 0. */
     data class BudgetLimitNotPositive(val id: Long) : BackupProblem
