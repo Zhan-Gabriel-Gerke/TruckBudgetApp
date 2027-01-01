@@ -15,6 +15,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.compose.rememberNavController
 import com.truckbudget.app.data.settings.ThemeMode
 import com.truckbudget.app.ui.navigation.AppNavHost
 import com.truckbudget.app.ui.security.AppLockError
@@ -54,6 +55,10 @@ class MainActivity : FragmentActivity() {
         setContent {
             val themeUiState by themeViewModel.uiState.collectAsStateWithLifecycle()
             val lockUiState by appLockViewModel.uiState.collectAsStateWithLifecycle()
+            // Above the lock: unlocking returns to the page that was left, so the outcome of a
+            // backup or CSV export whose file picker locked the app is still shown there. Only the
+            // place is kept; nothing of the app is composed while locked.
+            val navController = rememberNavController()
 
             BudgetTrackerTheme(themeMode = themeUiState.themeMode ?: ThemeMode.SYSTEM) {
                 when {
@@ -64,7 +69,7 @@ class MainActivity : FragmentActivity() {
                         onUnlock = appLockViewModel::requestAuthentication,
                         onOpenSecuritySettings = ::openBiometricSecuritySettings,
                     )
-                    else -> AppNavHost()
+                    else -> AppNavHost(navController = navController)
                 }
             }
         }

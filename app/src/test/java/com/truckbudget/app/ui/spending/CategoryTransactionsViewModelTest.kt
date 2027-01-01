@@ -58,16 +58,17 @@ class CategoryTransactionsViewModelTest {
 
     @After
     fun tearDown() {
+        mainDispatcher.stopViewModels()
         db.close()
     }
 
-    private fun viewModel(args: Map<String, Any?>) = CategoryTransactionsViewModel(
+    private fun viewModel(args: Map<String, Any?>) = mainDispatcher.track(CategoryTransactionsViewModel(
         SavedStateHandle(args),
         categories,
         transactions,
         LocalDays { today },
         notices,
-    )
+    ))
 
     private fun route(period: DatePeriod, categoryId: Long = 1, currency: String = "EUR") = buildMap<String, Any?> {
         put("categoryId", categoryId)
@@ -161,6 +162,20 @@ class CategoryTransactionsViewModelTest {
         val page = vm.uiState.awaitValue { it.page?.entryCount == 0 }.page!!
         assertTrue(page.days.isEmpty())
         assertEquals(0L, page.totalMinor)
+    }
+
+    @Test
+    fun anUndoJustBeforeLeavingThePage_stillWritesTheEntryBack() = runTest {
+        val id = transactions.insert(expense(eur, 10_00, category = 1, date = day(2026, 12, 12)))
+        val vm = viewModel(route(DatePeriod.Month(YearMonth.of(2026, 12))))
+        val deleted = transactions.getById(id)!!
+        transactions.deleteById(id)
+        notices.offerUndo(deleted)
+
+        vm.undoDelete(notices.undos.value.single().key)
+        mainDispatcher.stopViewModels()
+
+        assertEquals(deleted, transactions.getById(id))
     }
 
     @Test

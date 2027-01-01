@@ -79,12 +79,13 @@ class BudgetsViewModelTest {
         transactions = TransactionRepository(db, clock)
         budgets = BudgetRepository(db)
         categories = CategoryRepository(db)
-        vm = BudgetsViewModel(accounts, budgets, categories, transactions, preferences, LocalDays { today })
+        vm = mainDispatcher.track(BudgetsViewModel(accounts, budgets, categories, transactions, preferences, LocalDays { today }))
     }
 
     @After
     fun tearDown() {
         dataStoreScope.cancel()
+        mainDispatcher.stopViewModels()
         db.close()
     }
 

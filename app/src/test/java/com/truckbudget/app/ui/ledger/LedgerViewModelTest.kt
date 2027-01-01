@@ -63,10 +63,11 @@ class LedgerViewModelTest {
     }
 
     private fun viewModel(handle: SavedStateHandle = SavedStateHandle()) =
-        LedgerViewModel(handle, accounts, transactions, LocalDays { today }, notices, Dispatchers.Default)
+        mainDispatcher.track(LedgerViewModel(handle, accounts, transactions, LocalDays { today }, notices, Dispatchers.Default))
 
     @After
     fun tearDown() {
+        mainDispatcher.stopViewModels()
         db.close()
     }
 

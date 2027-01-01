@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.truckbudget.app.data.db.entity.CategoryExpense
 import com.truckbudget.app.data.db.entity.DailyCategoryExpense
+import com.truckbudget.app.data.db.entity.LedgerExportRow
 import com.truckbudget.app.data.db.entity.TransactionEntity
 import com.truckbudget.app.data.db.entity.TransactionWithDetails
 import kotlinx.coroutines.flow.Flow
@@ -167,4 +168,34 @@ interface TransactionDao {
         startEpochDay: Long,
         endEpochDay: Long,
     ): Flow<List<TransactionWithDetails>>
+
+    /**
+     * Every entry that moves money in [currencyCode] (on its own account or, for a transfer, on
+     * the receiving one), dated between [startEpochDay] and [endEpochDay] inclusive, oldest first.
+     */
+    @Query(
+        """
+        SELECT
+          t.*,
+          a.name AS account_name,
+          ta.name AS target_account_name,
+          c.name AS category_name,
+          c.icon_key AS category_icon_key,
+          c.color_hex AS category_color_hex,
+          a.currency_code AS account_currency,
+          ta.currency_code AS target_currency
+        FROM transactions t
+        INNER JOIN accounts a ON a.id = t.account_id
+        LEFT JOIN accounts ta ON ta.id = t.target_account_id
+        LEFT JOIN categories c ON c.id = t.category_id
+        WHERE (a.currency_code = :currencyCode OR ta.currency_code = :currencyCode)
+          AND t.date_epoch_day BETWEEN :startEpochDay AND :endEpochDay
+        ORDER BY t.date_epoch_day ASC, t.created_at_utc ASC, t.id ASC
+        """,
+    )
+    suspend fun entriesForExport(
+        currencyCode: String,
+        startEpochDay: Long,
+        endEpochDay: Long,
+    ): List<LedgerExportRow>
 }

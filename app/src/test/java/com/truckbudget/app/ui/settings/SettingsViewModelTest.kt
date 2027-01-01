@@ -68,12 +68,13 @@ class SettingsViewModelTest {
             },
         )
         backupService = BackupService(db, clock, Dispatchers.IO)
-        vm = SettingsViewModel(preferences, backupService)
+        vm = mainDispatcher.track(SettingsViewModel(preferences, backupService))
     }
 
     @After
     fun tearDown() {
         dataStoreScope.cancel()
+        mainDispatcher.stopViewModels()
         db.close()
     }
 

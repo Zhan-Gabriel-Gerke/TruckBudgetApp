@@ -22,10 +22,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +33,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The three kinds of entry the slip writes. */
 enum class EntryMode(val transactionType: TransactionType) {
@@ -379,38 +379,40 @@ class TransactionSheetViewModel @Inject constructor(
 
         form.update { it.copy(isSaving = true, validationError = null, unexpectedError = false) }
         val token = session
-        // Not cancelled on dismiss: a write that has started finishes. A late success is dropped
-        // quietly (the entry is in the ledger); a late failure becomes a ledger message.
+        // Not cancelled on dismiss or when the page is left: a write that has started finishes.
+        // A late success is dropped quietly (the entry is in the ledger); a late failure becomes
+        // a ledger message.
         viewModelScope.launch {
-            val editingId = current.editingId
-            try {
-                val id = if (editingId == null) {
-                    transactionRepository.insert(draft)
-                } else {
-                    transactionRepository.update(draft)
-                    editingId
+            withContext(NonCancellable) {
+                val editingId = current.editingId
+                try {
+                    val id = if (editingId == null) {
+                        transactionRepository.insert(draft)
+                    } else {
+                        transactionRepository.update(draft)
+                        editingId
+                    }
+                    val outcome = SlipOutcome.Saved(id, isNew = editingId == null)
+                    updateIfCurrent(token) { it.copy(isSaving = false, outcome = outcome) }
+                } catch (error: InvalidTransactionException) {
+                    saveFailed(token, error.reason) { it.copy(isSaving = false, validationError = error.reason) }
+                } catch (_: CancellationException) {
+                    // CancellationException, here from a database that was shut down, is an
+                    // IllegalStateException; never report it as a deleted entry.
+                    saveFailed(token, null) { it.copy(isSaving = false, unexpectedError = true) }
+                } catch (_: IllegalStateException) {
+                    // The entry was deleted while the slip was open.
+                    saveFailed(token, null, entryGone = true) { it.copy(isSaving = false, unexpectedError = true) }
+                } catch (_: IllegalArgumentException) {
+                    saveFailed(token, null) { it.copy(isSaving = false, unexpectedError = true) }
                 }
-                val outcome = SlipOutcome.Saved(id, isNew = editingId == null)
-                updateIfCurrent(token) { it.copy(isSaving = false, outcome = outcome) }
-            } catch (error: InvalidTransactionException) {
-                saveFailed(token, error.reason) { it.copy(isSaving = false, validationError = error.reason) }
-            } catch (cancelled: CancellationException) {
-                // CancellationException is an IllegalStateException; never report it as a
-                // deleted entry. This coroutine's own cancellation goes on up.
-                currentCoroutineContext().ensureActive()
-                saveFailed(token, null) { it.copy(isSaving = false, unexpectedError = true) }
-            } catch (_: IllegalStateException) {
-                // The entry was deleted while the slip was open.
-                saveFailed(token, null, entryGone = true) { it.copy(isSaving = false, unexpectedError = true) }
-            } catch (_: IllegalArgumentException) {
-                saveFailed(token, null) { it.copy(isSaving = false, unexpectedError = true) }
             }
         }
     }
 
     /**
      * Deletes the entry being edited. The undo offer goes to [LedgerNotices] whether or not the
-     * slip is still open when the delete lands, so it is never lost with a dismissed slip.
+     * slip (or its page) is still open when the delete lands, so it is never lost with them.
      */
     fun delete() {
         val id = form.value.editingId ?: return
@@ -418,30 +420,30 @@ class TransactionSheetViewModel @Inject constructor(
         form.update { it.copy(isSaving = true) }
         val token = session
         viewModelScope.launch {
-            // A row that is already gone counts as deleted: nothing is left to strike out, so
-            // there is no undo offer and no failure message.
-            val result: Result<Transaction?> = try {
-                val existing = transactionRepository.getById(id)
-                if (existing == null || !transactionRepository.deleteById(id)) {
-                    Result.success(null)
-                } else {
-                    Result.success(existing)
+            withContext(NonCancellable) {
+                // A row that is already gone counts as deleted: nothing is left to strike out, so
+                // there is no undo offer and no failure message.
+                val result: Result<Transaction?> = try {
+                    val existing = transactionRepository.getById(id)
+                    if (existing == null || !transactionRepository.deleteById(id)) {
+                        Result.success(null)
+                    } else {
+                        Result.success(existing)
+                    }
+                } catch (_: RuntimeException) {
+                    // Including a CancellationException from a database that was shut down:
+                    // nothing was deleted, or the delete cannot be confirmed.
+                    Result.failure(IllegalStateException("delete failed"))
                 }
-            } catch (_: RuntimeException) {
-                // Only this coroutine's own cancellation goes on up. Anything else, including a
-                // CancellationException from a database that was shut down, is a failed delete:
-                // nothing was deleted, or the delete cannot be confirmed.
-                currentCoroutineContext().ensureActive()
-                Result.failure(IllegalStateException("delete failed"))
-            }
-            val stored = result.getOrNull()
-            when {
-                result.isFailure -> deleteFailed(token)
-                stored != null -> {
-                    notices.offerUndo(stored)
-                    updateIfCurrent(token) { it.copy(isSaving = false, outcome = SlipOutcome.Deleted(stored)) }
+                val stored = result.getOrNull()
+                when {
+                    result.isFailure -> deleteFailed(token)
+                    stored != null -> {
+                        notices.offerUndo(stored)
+                        updateIfCurrent(token) { it.copy(isSaving = false, outcome = SlipOutcome.Deleted(stored)) }
+                    }
+                    else -> updateIfCurrent(token) { it.copy(isSaving = false, outcome = SlipOutcome.EntryMissing) }
                 }
-                else -> updateIfCurrent(token) { it.copy(isSaving = false, outcome = SlipOutcome.EntryMissing) }
             }
         }
     }

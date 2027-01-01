@@ -19,9 +19,9 @@ import com.truckbudget.app.ui.transaction.TransactionSheet
 import com.truckbudget.app.ui.transaction.TransactionSheetViewModel
 import com.truckbudget.app.data.repo.InvalidTransactionException
 import com.truckbudget.app.data.repo.TransactionRepository
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The entry slip with everything that follows from it: its outcomes, the undo offers for deleted
@@ -126,13 +126,14 @@ internal fun LedgerSlipHost(
  * Writes the entry of undo offer [key] back with [TransactionRepository.restoreDeleted]: same
  * id, same `created_at_utc`, so it returns to its place in the day, and archived references it
  * already had still pass. If it is refused, the entry stays deleted and a message says why.
+ * Leaving the page does not cancel it: the offer is already off the queue.
  */
 internal suspend fun restoreUndoneEntry(
     notices: LedgerNotices,
     transactionRepository: TransactionRepository,
     key: Long,
-) {
-    val transaction = notices.takeUndo(key) ?: return
+): Unit = withContext(NonCancellable) {
+    val transaction = notices.takeUndo(key) ?: return@withContext
     try {
         transactionRepository.restoreDeleted(transaction)
     } catch (error: InvalidTransactionException) {
@@ -140,9 +141,7 @@ internal suspend fun restoreUndoneEntry(
     } catch (_: IllegalArgumentException) {
         notices.post(LedgerMessage.RestoreFailed(null))
     } catch (_: RuntimeException) {
-        // The row is already there, or the database refused the write. A cancellation is also
-        // a RuntimeException: this coroutine's own one goes on up.
-        currentCoroutineContext().ensureActive()
+        // The row is already there, or the database refused the write or was shut down.
         notices.post(LedgerMessage.RestoreFailed(null))
     }
 }

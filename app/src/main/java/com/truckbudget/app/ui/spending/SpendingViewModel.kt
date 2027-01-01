@@ -1,9 +1,12 @@
 package com.truckbudget.app.ui.spending
 
+import android.content.ContentResolver
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.truckbudget.app.data.backup.CsvExporter
 import com.truckbudget.app.data.repo.AccountRepository
 import com.truckbudget.app.data.repo.TransactionRepository
 import com.truckbudget.app.data.settings.UserPreferencesRepository
@@ -26,6 +29,7 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,6 +44,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /**
  * Everything the spending page shows, for one period and one currency. The period, the
@@ -72,9 +79,30 @@ data class SpendingPage(
     val showsBudgets: Boolean get() = period is DatePeriod.Month
 }
 
+/** How a CSV export ended, to be said once. */
+sealed interface SpendingExportResult {
+    data class Written(val entryCount: Int) : SpendingExportResult
+
+    data object Failed : SpendingExportResult
+}
+
 data class SpendingUiState(
     val isLoading: Boolean = true,
     val page: SpendingPage? = null,
+    /** The last export's outcome until the page has said it. */
+    val exportResult: SpendingExportResult? = null,
+)
+
+/**
+ * The period and currency an export was asked for. Kept while the file picker is open, which may
+ * outlast the process, so that the file holds what was on the page when it was asked for.
+ */
+@Serializable
+private data class ExportRequest(
+    val periodKind: PeriodKind,
+    val startEpochDay: Long?,
+    val endEpochDay: Long?,
+    val currencyCode: String,
 )
 
 /**
@@ -122,11 +150,12 @@ private data class PageContext(
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SpendingViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
     userPreferencesRepository: UserPreferencesRepository,
     localDays: LocalDays,
+    private val csvExporter: CsvExporter,
 ) : ViewModel() {
 
     private val selection = MutableStateFlow(initialSelection(savedStateHandle))
@@ -160,9 +189,12 @@ class SpendingViewModel @Inject constructor(
         }
     }
 
-    val uiState: StateFlow<SpendingUiState> = context
-        .flatMapLatest { ctx -> pageFor(ctx) }
-        .map { SpendingUiState(isLoading = false, page = it) }
+    private val exportResult = MutableStateFlow<SpendingExportResult?>(null)
+
+    val uiState: StateFlow<SpendingUiState> = combine(
+        context.flatMapLatest { ctx -> pageFor(ctx) },
+        exportResult,
+    ) { page, result -> SpendingUiState(isLoading = false, page = page, exportResult = result) }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -213,7 +245,17 @@ class SpendingViewModel @Inject constructor(
     /** Shows [kind] around the day now shown. Custom needs a range: see [selectCustomRange]. */
     fun selectKind(kind: PeriodKind) {
         if (kind == PeriodKind.CUSTOM && selection.value.custom == null) return
-        selection.update { it.copy(kind = kind) }
+        val page = uiState.value.page
+        selection.update { current ->
+            val custom = current.custom
+            if (page == null || current.kind != PeriodKind.CUSTOM || kind == PeriodKind.CUSTOM || custom == null) {
+                return@update current.copy(kind = kind)
+            }
+            // Leaving a range: stay around its dates, on today if the range holds it.
+            val day = if (custom.contains(page.today)) page.today else custom.end
+            val target = DatePeriod.containing(kind, day, page.firstDayOfWeek)
+            current.copy(kind = kind, anchor = day.takeUnless { target.contains(page.today) }, handoffMonth = null)
+        }
     }
 
     /** Shows the range from [start] to [end], both inclusive, in either order. */
@@ -263,7 +305,66 @@ class SpendingViewModel @Inject constructor(
 
     // endregion
 
+    // region CSV export
+
+    /**
+     * Notes the period and currency on the page for the file about to be picked.
+     *
+     * @return The file name to suggest, or `null` when there is nothing to export from.
+     */
+    fun requestExport(): String? {
+        val page = uiState.value.page ?: return null
+        val currency = page.currencyCode ?: return null
+        val request = ExportRequest(
+            periodKind = page.period.kind,
+            startEpochDay = page.period.startEpochDay,
+            endEpochDay = page.period.endEpochDay,
+            currencyCode = currency,
+        )
+        savedStateHandle[EXPORT_KEY] = Json.encodeToString(request)
+        exportResult.value = null
+        return csvExporter.suggestedFileName(page.period, currency)
+    }
+
+    /**
+     * Writes what [requestExport] noted into the picked document. Leaving the page does not
+     * cancel it, so the file is never left half written.
+     */
+    fun exportTo(contentResolver: ContentResolver, uri: Uri) {
+        val request = savedStateHandle.get<String>(EXPORT_KEY)?.let { Json.decodeFromString<ExportRequest>(it) }
+        val period = request?.let { DatePeriod.fromBounds(it.periodKind, it.startEpochDay, it.endEpochDay) }
+        if (request == null || period == null) {
+            exportResult.value = SpendingExportResult.Failed
+            return
+        }
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                exportResult.value = try {
+                    val locale = Locale.getDefault(Locale.Category.FORMAT)
+                    SpendingExportResult.Written(
+                        csvExporter.export(period, request.currencyCode, locale, contentResolver, uri),
+                    )
+                } catch (_: Exception) {
+                    SpendingExportResult.Failed
+                }
+            }
+        }
+    }
+
+    /** No app on the device can pick a place for the file. */
+    fun onExportPickerMissing() {
+        exportResult.value = SpendingExportResult.Failed
+    }
+
+    fun consumeExportResult() {
+        exportResult.value = null
+    }
+
+    // endregion
+
     private companion object {
+        const val EXPORT_KEY = "spending_export"
+
         /** The hand-off from Budgets: that month and currency, when the route carries them. */
         fun initialSelection(savedStateHandle: SavedStateHandle): Selection {
             val route = runCatching { savedStateHandle.toRoute<SpendingRoute>() }.getOrNull()

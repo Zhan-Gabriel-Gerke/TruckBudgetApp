@@ -115,12 +115,7 @@ class BackupService @Inject constructor(
      */
     suspend fun export(contentResolver: ContentResolver, uri: Uri): BackupCounts =
         withContext(ioDispatcher) {
-            val out = try {
-                contentResolver.openOutputStream(uri, "wt")
-            } catch (error: SecurityException) {
-                throw IOException("No write access to $uri", error)
-            } ?: throw FileNotFoundException("Cannot open $uri for writing")
-            out.use { export(it) }
+            contentResolver.openDocumentForWriting(uri).use { export(it) }
         }
 
     /** [import] from the document at [uri]; failing to open it gives [ImportResult.ReadFailed]. */
@@ -214,6 +209,17 @@ class BackupService @Inject constructor(
         const val CHUNK_BYTES = 64 * 1024
     }
 }
+
+/**
+ * Opens the document at [uri], picked with the Storage Access Framework, emptied for writing.
+ *
+ * @throws IOException If it cannot be opened.
+ */
+internal fun ContentResolver.openDocumentForWriting(uri: Uri): OutputStream = try {
+    openOutputStream(uri, "wt")
+} catch (error: SecurityException) {
+    throw IOException("No write access to $uri", error)
+} ?: throw FileNotFoundException("Cannot open $uri for writing")
 
 private fun AccountEntity.toDto() = AccountDto(
     id = id,

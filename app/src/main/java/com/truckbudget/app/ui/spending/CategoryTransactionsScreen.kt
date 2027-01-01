@@ -144,9 +144,12 @@ private fun DrillContent(page: CategoryTransactionsPage, periodLabel: String, on
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val moneyWidth = moneyColumnWidth(maxWidth, fontScale)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            item(key = "head", contentType = "head") {
-                DrillHead(page, periodLabel)
-                DoubleRule()
+            // A total that could not be read is never shown as zero.
+            if (!page.isError) {
+                item(key = "head", contentType = "head") {
+                    DrillHead(page, periodLabel)
+                    DoubleRule()
+                }
             }
             when {
                 page.isError -> item(key = "error", contentType = "empty") {

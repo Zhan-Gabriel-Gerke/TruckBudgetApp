@@ -25,11 +25,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -38,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,6 +99,7 @@ data class SpendingActions(
     val onCurrencyChange: (String) -> Unit = {},
     val onOpenCategory: (categoryId: Long) -> Unit = {},
     val onOpenFirstAccount: () -> Unit = {},
+    val onExport: () -> Unit = {},
 )
 
 /**
@@ -110,6 +115,7 @@ fun SpendingScreen(
     state: SpendingUiState,
     actions: SpendingActions,
     modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     var pickingRange by rememberSaveable { mutableStateOf(false) }
     Scaffold(
@@ -121,6 +127,16 @@ fun SpendingScreen(
                 TopAppBar(
                     modifier = Modifier.widthIn(max = PAGE_MAX_WIDTH),
                     title = { Text(stringResource(R.string.spending_title)) },
+                    actions = {
+                        if (state.page?.currencyCode != null) {
+                            IconButton(onClick = actions.onExport) {
+                                Icon(
+                                    Icons.Outlined.FileDownload,
+                                    contentDescription = stringResource(R.string.spending_export),
+                                )
+                            }
+                        }
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
                         scrolledContainerColor = MaterialTheme.colorScheme.background,
@@ -128,6 +144,7 @@ fun SpendingScreen(
                 )
             }
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             Box(Modifier.widthIn(max = PAGE_MAX_WIDTH).fillMaxSize()) {
@@ -191,9 +208,12 @@ private fun SpendingContent(
                     CurrencyTabs(page.currencies, currencyCode, actions.onCurrencyChange)
                 }
             }
-            item(key = "head", contentType = "head") {
-                SpendingHead(page, currencyCode)
-                DoubleRule()
+            // Totals that could not be read are never shown as zero.
+            if (!page.isError) {
+                item(key = "head", contentType = "head") {
+                    SpendingHead(page, currencyCode)
+                    DoubleRule()
+                }
             }
             when {
                 page.isError -> item(key = "error", contentType = "empty") {

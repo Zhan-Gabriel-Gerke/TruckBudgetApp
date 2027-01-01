@@ -1,7 +1,10 @@
 package com.truckbudget.app.ui.spending
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
+import androidx.test.core.app.ApplicationProvider
 import com.truckbudget.app.data.db.AccountBalanceQueryTest.Companion.account
 import com.truckbudget.app.data.db.AccountBalanceQueryTest.Companion.expense
 import com.truckbudget.app.data.db.AccountBalanceQueryTest.Companion.income
@@ -10,6 +13,7 @@ import com.truckbudget.app.data.db.AppDatabase
 import com.truckbudget.app.data.db.DbTestSupport
 import com.truckbudget.app.data.db.DbTestSupport.awaitValue
 import com.truckbudget.app.data.db.DbTestSupport.day
+import com.truckbudget.app.data.backup.CsvExporter
 import com.truckbudget.app.data.repo.AccountRepository
 import com.truckbudget.app.data.repo.BudgetRepository
 import com.truckbudget.app.data.repo.TransactionRepository
@@ -89,11 +93,12 @@ class SpendingViewModelTest {
     fun tearDown() {
         Locale.setDefault(defaultLocale)
         dataStoreScope.cancel()
+        mainDispatcher.stopViewModels()
         db.close()
     }
 
     private fun viewModel(handle: SavedStateHandle = SavedStateHandle()) =
-        SpendingViewModel(handle, accounts, transactions, preferences, LocalDays { today })
+        mainDispatcher.track(SpendingViewModel(handle, accounts, transactions, preferences, LocalDays { today }, CsvExporter(transactions, Dispatchers.IO)))
 
     private fun TestScope.subscribe(vm: SpendingViewModel) {
         backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
@@ -441,6 +446,74 @@ class SpendingViewModelTest {
         val november = vm.await { it.period == DatePeriod.Month(YearMonth.of(2026, 11)) }
         assertFalse(november.isError)
         assertEquals(5_00L, november.report.totalMinor)
+    }
+
+    @Test
+    fun export_writesWhatWasOnThePageWhenAsked_evenAfterAProcessRestart() = runTest {
+        val eur = accounts.insert(account("Card", "EUR"))
+        transactions.insert(expense(eur, 12_50, category = 1, date = day(2026, 11, 3)))
+        transactions.insert(expense(eur, 99_00, category = 1, date = day(2026, 12, 3)))
+        val handle = SavedStateHandle()
+        val asked = viewModel(handle)
+        subscribe(asked)
+        asked.await { it.currencyCode == "EUR" }
+        asked.previous()
+        asked.await { it.period == DatePeriod.Month(YearMonth.of(2026, 11)) }
+
+        assertEquals("truckbudget-2026-11-EUR.csv", asked.requestExport())
+
+        // The picker outlives the process; the page comes back on the current month.
+        val restored = viewModel(handle)
+        subscribe(restored)
+        restored.await { it.period == DatePeriod.Month(december) }
+        val file = temporaryFolder.newFile("out.csv")
+        restored.exportTo(ApplicationProvider.getApplicationContext<Context>().contentResolver, Uri.fromFile(file))
+
+        val done = restored.uiState.awaitValue { it.exportResult != null }
+        assertEquals(SpendingExportResult.Written(1), done.exportResult)
+        assertTrue(file.readText().contains("2026-11-03,Expense"))
+        assertFalse(file.readText().contains("2026-12-03"))
+        restored.consumeExportResult()
+        restored.uiState.awaitValue { it.exportResult == null }
+    }
+
+    @Test
+    fun aKindChosenAfterACustomRange_staysAroundTheRange() = runTest {
+        accounts.insert(account("Card", "EUR"))
+        val vm = viewModel()
+        subscribe(vm)
+        vm.await { it.currencyCode == "EUR" }
+
+        vm.selectCustomRange(LocalDate.of(2024, 6, 1), LocalDate.of(2024, 6, 20))
+        vm.await { it.period.kind == PeriodKind.CUSTOM }
+        vm.selectKind(PeriodKind.MONTH)
+        assertEquals(DatePeriod.Month(YearMonth.of(2024, 6)), vm.await { it.period.kind == PeriodKind.MONTH }.period)
+
+        // A range that holds today leads to today's period, which follows today again.
+        vm.selectCustomRange(today.value.minusDays(40), today.value.plusDays(40))
+        vm.await { it.period.kind == PeriodKind.CUSTOM }
+        vm.selectKind(PeriodKind.DAY)
+        assertEquals(DatePeriod.Day(today.value), vm.await { it.period.kind == PeriodKind.DAY }.period)
+        today.value = today.value.plusDays(1)
+        vm.await { it.period == DatePeriod.Day(today.value) }
+    }
+
+    @Test
+    fun export_withoutARequest_orIntoAnUnwritablePlace_saysItFailed() = runTest {
+        accounts.insert(account("Card", "EUR"))
+        val resolver = ApplicationProvider.getApplicationContext<Context>().contentResolver
+        val vm = viewModel()
+        subscribe(vm)
+        vm.await { it.currencyCode == "EUR" }
+
+        vm.exportTo(resolver, Uri.fromFile(temporaryFolder.newFile("never.csv")))
+        vm.uiState.awaitValue { it.exportResult == SpendingExportResult.Failed }
+        vm.consumeExportResult()
+        vm.uiState.awaitValue { it.exportResult == null }
+
+        vm.requestExport()
+        vm.exportTo(resolver, Uri.fromFile(File(temporaryFolder.root, "no/such/folder/out.csv")))
+        vm.uiState.awaitValue { it.exportResult == SpendingExportResult.Failed }
     }
 
     @Test

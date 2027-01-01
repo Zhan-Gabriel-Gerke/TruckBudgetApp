@@ -67,11 +67,12 @@ class TransactionSheetViewModelTest {
         eur2 = accounts.insert(account("Euro cash", "EUR", createdAt = 2))
         usd = accounts.insert(account("Dollar card", "USD", createdAt = 3))
         jpy = accounts.insert(account("Yen cash", "JPY", createdAt = 4))
-        vm = TransactionSheetViewModel(accounts, categories, transactions, clock, notices)
+        vm = mainDispatcher.track(TransactionSheetViewModel(accounts, categories, transactions, clock, notices))
     }
 
     @After
     fun tearDown() {
+        mainDispatcher.stopViewModels()
         db.close()
     }
 
@@ -385,6 +386,28 @@ class TransactionSheetViewModelTest {
         assertEquals(id, outcome.transaction.id)
         assertEquals(1_000_00L, outcome.transaction.amountMinor)
         assertNull(transactions.getById(id))
+    }
+
+    @Test
+    fun aSaveOrDeleteJustBeforeLeavingThePage_stillFinishes() = runTest {
+        subscribe()
+        val saving = openNew()
+        vm.onAmountChange("12.50")
+        vm.onCategoryChange(saving.categories.first().id)
+        awaitState { it.amountInput == "12.50" && it.categoryId != null }
+        vm.save()
+        mainDispatcher.stopViewModels()
+        val saved = storedFeed().single().transaction
+        assertEquals(12_50L, saved.amountMinor)
+
+        vm = mainDispatcher.track(TransactionSheetViewModel(accounts, categories, transactions, DbTestSupport.fixedClock(), notices))
+        subscribe()
+        vm.openEdit(saved.id)
+        awaitState { it.editingId == saved.id && !it.isLoading }
+        vm.delete()
+        mainDispatcher.stopViewModels()
+        assertNull(transactions.getById(saved.id))
+        assertEquals(saved.id, notices.undos.value.single().transaction.id)
     }
 
     // endregion

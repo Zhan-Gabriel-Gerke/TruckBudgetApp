@@ -190,7 +190,7 @@ fun AppNavHost(
                     )
                 }
                 composable<CategoryTransactionsRoute> {
-                    CategoryTransactionsDestination(onBack = { navController.popBackStack() })
+                    CategoryTransactionsDestination(onBack = navController::closeCategoryTransactions)
                 }
                 composable<SettingsRoute> {
                     SettingsDestination()
@@ -296,4 +296,9 @@ internal fun NavHostController.openCategoryTransactions(categoryId: Long, curren
         // A quick double tap opens the page once.
         launchSingleTop = true
     }
+}
+
+/** Back from the entries of a category. A second quick tap finds no such page and does nothing. */
+internal fun NavHostController.closeCategoryTransactions() {
+    popBackStack<CategoryTransactionsRoute>(inclusive = true)
 }

@@ -3,6 +3,7 @@ package com.truckbudget.app.data.repo
 import androidx.room.withTransaction
 import com.truckbudget.app.data.db.AppDatabase
 import com.truckbudget.app.data.db.entity.CategoryExpense
+import com.truckbudget.app.data.db.entity.LedgerExportRow
 import com.truckbudget.app.data.db.entity.TransactionWithDetails
 import com.truckbudget.app.domain.model.DailyCategorySpend
 import com.truckbudget.app.domain.model.Transaction
@@ -77,6 +78,20 @@ class TransactionRepository @Inject constructor(
             startEpochDay = startEpochDay ?: OPEN_START,
             endEpochDay = endEpochDay ?: OPEN_END,
         )
+
+    /**
+     * Every entry with money in [currencyCode] between [startEpochDay] and [endEpochDay]
+     * inclusive, oldest first. A `null` bound is open (all time).
+     */
+    suspend fun entriesForExport(
+        currencyCode: String,
+        startEpochDay: Long?,
+        endEpochDay: Long?,
+    ): List<LedgerExportRow> = transactionDao.entriesForExport(
+        currencyCode = currencyCode,
+        startEpochDay = startEpochDay ?: OPEN_START,
+        endEpochDay = endEpochDay ?: OPEN_END,
+    )
 
     suspend fun getById(id: Long): Transaction? = transactionDao.getById(id)?.toDomain()
 

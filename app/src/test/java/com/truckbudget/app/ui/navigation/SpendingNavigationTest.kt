@@ -1,7 +1,11 @@
 package com.truckbudget.app.ui.navigation
 
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -35,12 +39,14 @@ class SpendingNavigationTest {
     val composeRule = createComposeRule()
 
     private lateinit var nav: NavHostController
+    private var isLocked by mutableStateOf(false)
 
     @Before
     fun setUp() {
         composeRule.setContent {
+            // As in MainActivity: the controller is kept above the lock.
             nav = rememberNavController()
-            NavHost(nav, startDestination = LedgerRoute) {
+            if (!isLocked) NavHost(nav, startDestination = LedgerRoute) {
                 composable<LedgerRoute> { Text("ledger") }
                 composable<AccountsRoute> { Text("accounts") }
                 composable<BudgetsRoute> { Text("budgets") }
@@ -95,6 +101,35 @@ class SpendingNavigationTest {
         onNav { navigateToTopLevel(TopLevelDestination.SETTINGS) }
         onNav { navigateToTopLevel(TopLevelDestination.SPENDING) }
         assertEquals(SpendingRoute("2026-12", "JPY"), current.toRoute<SpendingRoute>())
+    }
+
+    @Test
+    fun lockingAndUnlocking_returnsToTheSamePage_withNothingOfItOnScreenMeanwhile() {
+        onNav { navigateToTopLevel(TopLevelDestination.SPENDING) }
+        onNav { openCategoryTransactions(7, "EUR", DatePeriod.AllTime) }
+        val before = current.id
+
+        composeRule.runOnIdle { isLocked = true }
+        composeRule.onNodeWithText("category").assertDoesNotExist()
+        composeRule.runOnIdle { isLocked = false }
+
+        composeRule.onNodeWithText("category").assertExists()
+        assertEquals(before, current.id)
+        onNav { closeCategoryTransactions() }
+        composeRule.onNodeWithText("spending").assertExists()
+    }
+
+    @Test
+    fun aDoubleTapOnBack_leavesTheDrillDownOnly() {
+        onNav { navigateToTopLevel(TopLevelDestination.SPENDING) }
+        onNav { openCategoryTransactions(7, "EUR", DatePeriod.AllTime) }
+
+        onNav {
+            closeCategoryTransactions()
+            closeCategoryTransactions()
+        }
+
+        assertEquals(SpendingRoute(), current.toRoute<SpendingRoute>())
     }
 
     @Test

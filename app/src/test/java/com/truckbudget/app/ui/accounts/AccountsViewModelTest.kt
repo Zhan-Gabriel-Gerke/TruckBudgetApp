@@ -64,12 +64,13 @@ class AccountsViewModelTest {
         )
         accounts = AccountRepository(db, clock)
         transactions = TransactionRepository(db, clock)
-        vm = AccountsViewModel(accounts, preferences)
+        vm = mainDispatcher.track(AccountsViewModel(accounts, preferences))
     }
 
     @After
     fun tearDown() {
         dataStoreScope.cancel()
+        mainDispatcher.stopViewModels()
         db.close()
     }
 
