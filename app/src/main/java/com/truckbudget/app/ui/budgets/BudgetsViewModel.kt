@@ -19,6 +19,7 @@ import com.truckbudget.app.domain.service.MoneyParseResult
 import com.truckbudget.app.domain.service.MoneyParser
 import com.truckbudget.app.time.LocalDays
 import com.truckbudget.app.ui.common.MoneyFormat
+import com.truckbudget.app.ui.common.defaultPageCurrency
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.YearMonth
 import javax.inject.Inject
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -50,16 +52,6 @@ data class BudgetLine(
     val limitMinor: Long,
     /** Negative once the limit is passed. */
     val remainingMinor: Long,
-    val isOverBudget: Boolean,
-)
-
-/** What was spent on one category in the month and currency: one column of the chart. */
-data class CategorySpend(
-    val categoryId: Long,
-    val categoryName: String,
-    val categoryIconKey: String,
-    val totalMinor: Long,
-    /** The category has a budget this month and its spending passed it. */
     val isOverBudget: Boolean,
 )
 
@@ -122,6 +114,9 @@ sealed interface BudgetsMessage {
 
     /** The budget being edited was deleted elsewhere. */
     data object BudgetGone : BudgetsMessage
+
+    /** Copying last month's limits failed; nothing was copied. */
+    data object CopyFailed : BudgetsMessage
 }
 
 /** One queued message. [key] tells apart two equal messages, so each is shown. */
@@ -142,27 +137,36 @@ data class BudgetsPage(
     val currencyCode: String? = null,
     /** Budgets of the month in [currencyCode], in category order. */
     val lines: List<BudgetLine> = emptyList(),
-    /** Expenses of the month in [currencyCode] per category, largest first; transfers excluded. */
-    val spending: List<CategorySpend> = emptyList(),
     /** Active expense categories without a budget for the month and currency. */
     val openCategories: List<BudgetCategoryOption> = emptyList(),
+    /** Every expense of the month in the currency, budgeted or not; transfers excluded. */
+    val totalSpentMinor: Long = 0L,
+    /** The sum of the budget limits of the month in the currency. */
+    val totalBudgetedMinor: Long = 0L,
+    /** What was spent in categories that have a budget this month. */
+    val budgetedSpentMinor: Long = 0L,
+    /** What was spent in categories without a budget this month: not part of Left. */
+    val unbudgetedSpentMinor: Long = 0L,
+    /**
+     * How many of last month's limits in the currency could be copied into this month: their
+     * category is still active and has no limit here yet.
+     */
+    val copyableFromPreviousMonth: Int = 0,
 ) {
     val isCurrentMonth: Boolean get() = month == currentMonth
 
-    /** Every expense of the month in the currency, budgeted or not. */
-    val totalSpentMinor: Long get() = spending.sumOf { it.totalMinor }
-
-    val totalBudgetedMinor: Long get() = lines.sumOf { it.limitMinor }
-
     /**
-     * Budgeted minus every expense in this month and currency, including unbudgeted categories.
-     * This is the same arithmetic basis as [totalSpentMinor], so the head never mixes bases.
+     * The limits minus what was spent against them: only categories with a budget count, so an
+     * unbudgeted expense never eats into what is left. Negative when the budgets are over in
+     * total.
      */
-    val totalRemainingMinor: Long get() = totalBudgetedMinor - totalSpentMinor
+    val totalRemainingMinor: Long get() = totalBudgetedMinor - budgetedSpentMinor
 }
 
 data class BudgetsUiState(
     val isLoading: Boolean = true,
+    /** The month's figures could not be read or are too large to add up exactly. */
+    val isError: Boolean = false,
     val page: BudgetsPage = BudgetsPage(),
     val editor: BudgetEditorState? = null,
     /** The oldest deleted budget that can still be written back. */
@@ -190,6 +194,9 @@ private data class PageData(
     val budgets: List<BudgetWithSpent>,
     val expenses: List<CategoryExpense>,
     val categories: List<Category>,
+    /** Budgets of the month before, every currency: the source for copying limits. */
+    val previousBudgets: List<MonthlyBudget>,
+    val isError: Boolean = false,
 )
 
 private data class BudgetsLocal(
@@ -200,7 +207,8 @@ private data class BudgetsLocal(
 
 /**
  * The budgets page: one month, one currency. Budgets with what was spent against them, the
- * month's spending per category for the chart, and the budget slip. Money stays in `Long`
+ * month's spending totals for the head, and the budget slip. Spending per category lives on the
+ * spending page. Money stays in `Long`
  * minor units; nothing is summed across currencies. Repository failures become slip errors or
  * messages, never crashes.
  */
@@ -251,34 +259,58 @@ class BudgetsViewModel @Inject constructor(
     private val data: Flow<PageData> = context.flatMapLatest { ctx ->
         val currency = ctx.currencyCode
         if (currency == null) {
-            flowOf(PageData(ctx, emptyList(), emptyList(), emptyList()))
+            flowOf(PageData(ctx, emptyList(), emptyList(), emptyList(), emptyList()))
         } else {
             combine(
                 budgetRepository.observeForMonth(ctx.month.toString()),
-                transactionRepository.observeMonthlyExpensesByCategory(
+                transactionRepository.observeExpensesByCategory(
                     currencyCode = currency,
                     startEpochDay = ctx.month.atDay(1).toEpochDay(),
                     endEpochDay = ctx.month.atEndOfMonth().toEpochDay(),
                 ),
                 categoryRepository.observeAll(),
-            ) { budgets, expenses, categories -> PageData(ctx, budgets, expenses, categories) }
+                budgetRepository.observeBudgetsForMonth(ctx.month.minusMonths(1).toString()),
+            ) { budgets, expenses, categories, previous -> PageData(ctx, budgets, expenses, categories, previous) }
+                .catch { error ->
+                    // An unreadable month, or totals past a Long: an error page, never a crash.
+                    if (error is CancellationException) throw error
+                    emit(PageData(ctx, emptyList(), emptyList(), emptyList(), emptyList(), isError = true))
+                }
         }
     }
 
     val uiState: StateFlow<BudgetsUiState> = combine(data, local) { data, local ->
-        val page = buildPage(
+        val built = if (data.isError) {
+            null
+        } else {
+            try {
+                buildPage(
+                    hasAccounts = data.context.hasAccounts,
+                    canCreateBudget = data.context.canCreateBudget,
+                    month = data.context.month,
+                    currentMonth = data.context.currentMonth,
+                    currencies = data.context.currencies,
+                    currencyCode = data.context.currencyCode,
+                    budgets = data.budgets,
+                    expenses = data.expenses,
+                    categories = data.categories,
+                    previousBudgets = data.previousBudgets,
+                )
+            } catch (_: ArithmeticException) {
+                // A total past a Long: say so rather than show a wrapped figure.
+                null
+            }
+        }
+        val page = built ?: BudgetsPage(
             hasAccounts = data.context.hasAccounts,
-            canCreateBudget = data.context.canCreateBudget,
             month = data.context.month,
             currentMonth = data.context.currentMonth,
             currencies = data.context.currencies,
             currencyCode = data.context.currencyCode,
-            budgets = data.budgets,
-            expenses = data.expenses,
-            categories = data.categories,
         )
         BudgetsUiState(
             isLoading = false,
+            isError = built == null,
             page = page,
             editor = local.editor?.let { editor ->
                 if (editor.isNew && editor.month == page.month && editor.currencyCode == page.currencyCode) {
@@ -307,15 +339,37 @@ class BudgetsViewModel @Inject constructor(
     fun showCurrentMonth() = selection.update { it.copy(month = null) }
 
     private fun moveMonth(months: Long) {
-        val page = uiState.value.page
-        val shown = page.month ?: return
-        val target = shown.plusMonths(months)
-        // Landing on the current month goes back to following "today", so a month rollover
-        // moves the page on by itself.
-        selection.update { it.copy(month = target.takeIf { month -> month != page.currentMonth }) }
+        val current = uiState.value.page.currentMonth ?: return
+        // From the chosen month, not the one on screen: two quick taps move two months even
+        // when the first month's figures have not arrived yet. Landing on the current month
+        // goes back to following "today", so a month rollover moves the page on by itself.
+        selection.update { selected ->
+            val target = (selected.month ?: current).plusMonths(months)
+            selected.copy(month = target.takeIf { it != current })
+        }
     }
 
     fun selectCurrency(currencyCode: String) = selection.update { it.copy(currencyCode = currencyCode) }
+
+    /**
+     * Copies last month's limits in the shown currency into the shown month. Limits whose
+     * category has been archived, or that this month already has, are left out; a failure
+     * becomes a message.
+     */
+    fun copyPreviousMonth() {
+        val page = uiState.value.page
+        if (!page.canCreateBudget || page.copyableFromPreviousMonth == 0) return
+        val month = page.month ?: return
+        val currency = page.currencyCode ?: return
+        viewModelScope.launch {
+            try {
+                budgetRepository.copyFromPreviousMonth(month.toString(), currency)
+            } catch (_: RuntimeException) {
+                currentCoroutineContext().ensureActive()
+                post(BudgetsMessage.CopyFailed)
+            }
+        }
+    }
 
     // endregion
 
@@ -547,17 +601,13 @@ class BudgetsViewModel @Inject constructor(
          * holds it, otherwise the currency most active accounts use (the oldest account's on a
          * tie). `null` when there are no active accounts.
          */
-        internal fun defaultCurrency(active: List<Account>, preferred: String): String? {
-            if (active.isEmpty()) return null
-            if (active.any { it.currencyCode == preferred }) return preferred
-            val counts = active.groupingBy { it.currencyCode }.eachCount()
-            val most = counts.values.max()
-            return active.first { counts.getValue(it.currencyCode) == most }.currencyCode
-        }
+        internal fun defaultCurrency(active: List<Account>, preferred: String): String? =
+            defaultPageCurrency(active, preferred)
 
         /**
          * Joins budgets, the month's expenses and the categories into the page, for
-         * [currencyCode] only. Shared with the screenshot fixtures, so they show computed rows.
+         * [currencyCode] only. Totals are added with overflow checks: a total past a `Long`
+         * throws instead of wrapping. Shared with the screenshot fixtures, so they show computed rows.
          */
         internal fun buildPage(
             hasAccounts: Boolean,
@@ -569,6 +619,7 @@ class BudgetsViewModel @Inject constructor(
             budgets: List<BudgetWithSpent>,
             expenses: List<CategoryExpense>,
             categories: List<Category>,
+            previousBudgets: List<MonthlyBudget> = emptyList(),
         ): BudgetsPage {
             if (currencyCode == null) {
                 return BudgetsPage(
@@ -597,8 +648,27 @@ class BudgetsViewModel @Inject constructor(
                         isOverBudget = progress.isOverBudget,
                     )
                 }
-            val overIds = lines.filter { it.isOverBudget }.map { it.categoryId }.toSet()
             val budgetedIds = lines.map { it.categoryId }.toSet()
+            var totalSpent = 0L
+            var unbudgetedSpent = 0L
+            expenses.forEach { expense ->
+                totalSpent = Math.addExact(totalSpent, expense.totalMinor)
+                if (expense.categoryId !in budgetedIds) {
+                    unbudgetedSpent = Math.addExact(unbudgetedSpent, expense.totalMinor)
+                }
+            }
+            var budgeted = 0L
+            var budgetedSpent = 0L
+            lines.forEach { line ->
+                budgeted = Math.addExact(budgeted, line.limitMinor)
+                budgetedSpent = Math.addExact(budgetedSpent, line.spentMinor)
+            }
+            val copyable = previousBudgets.count { previous ->
+                val category = categoryById[previous.categoryId]
+                previous.currencyCode == currencyCode &&
+                    category != null && !category.isArchived && category.type == CategoryType.EXPENSE &&
+                    previous.categoryId !in budgetedIds
+            }
             return BudgetsPage(
                 hasAccounts = hasAccounts,
                 canCreateBudget = canCreateBudget,
@@ -607,18 +677,14 @@ class BudgetsViewModel @Inject constructor(
                 currencies = currencies,
                 currencyCode = currencyCode,
                 lines = lines,
-                spending = expenses.map {
-                    CategorySpend(
-                        categoryId = it.categoryId,
-                        categoryName = it.categoryName,
-                        categoryIconKey = it.iconKey,
-                        totalMinor = it.totalMinor,
-                        isOverBudget = it.categoryId in overIds,
-                    )
-                },
                 openCategories = categories
                     .filter { it.type == CategoryType.EXPENSE && !it.isArchived && it.id !in budgetedIds }
                     .map { BudgetCategoryOption(it.id, it.name, it.iconKey) },
+                totalSpentMinor = totalSpent,
+                totalBudgetedMinor = budgeted,
+                budgetedSpentMinor = budgetedSpent,
+                unbudgetedSpentMinor = unbudgetedSpent,
+                copyableFromPreviousMonth = copyable,
             )
         }
     }

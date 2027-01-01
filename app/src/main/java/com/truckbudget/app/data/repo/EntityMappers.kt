@@ -2,11 +2,15 @@ package com.truckbudget.app.data.repo
 
 import com.truckbudget.app.data.db.entity.AccountEntity
 import com.truckbudget.app.data.db.entity.CategoryEntity
+import com.truckbudget.app.data.db.entity.DailyCategoryExpense
 import com.truckbudget.app.data.db.entity.MonthlyBudgetEntity
+import com.truckbudget.app.data.db.entity.RecurringRuleEntity
 import com.truckbudget.app.data.db.entity.TransactionEntity
 import com.truckbudget.app.domain.model.Account
 import com.truckbudget.app.domain.model.Category
+import com.truckbudget.app.domain.model.DailyCategorySpend
 import com.truckbudget.app.domain.model.MonthlyBudget
+import com.truckbudget.app.domain.model.RecurringRule
 import com.truckbudget.app.domain.model.Transaction
 
 internal fun AccountEntity.toDomain() = Account(
@@ -73,6 +77,36 @@ internal fun Transaction.toEntity() = TransactionEntity(
     createdAtUtc = createdAtUtc,
 )
 
+internal fun RecurringRuleEntity.toDomain() = RecurringRule(
+    id = id,
+    type = type,
+    amountMinor = amountMinor,
+    accountId = accountId,
+    targetAccountId = targetAccountId,
+    targetAmountMinor = targetAmountMinor,
+    categoryId = categoryId,
+    note = note,
+    frequency = frequency,
+    anchorEpochDay = anchorEpochDay,
+    nextEpochDay = nextEpochDay,
+    createdAtUtc = createdAtUtc,
+)
+
+internal fun RecurringRule.toEntity() = RecurringRuleEntity(
+    id = id,
+    type = type,
+    amountMinor = amountMinor,
+    accountId = accountId,
+    targetAccountId = targetAccountId,
+    targetAmountMinor = targetAmountMinor,
+    categoryId = categoryId,
+    note = note,
+    frequency = frequency,
+    anchorEpochDay = anchorEpochDay,
+    nextEpochDay = nextEpochDay,
+    createdAtUtc = createdAtUtc,
+)
+
 internal fun MonthlyBudgetEntity.toDomain() = MonthlyBudget(
     id = id,
     categoryId = categoryId,
@@ -87,4 +121,15 @@ internal fun MonthlyBudget.toEntity() = MonthlyBudgetEntity(
     yearMonth = yearMonth,
     currencyCode = currencyCode,
     limitMinor = limitMinor,
+)
+
+internal fun DailyCategoryExpense.toDomain() = DailyCategorySpend(
+    categoryId = categoryId,
+    categoryName = categoryName,
+    categoryIconKey = iconKey,
+    isCategoryArchived = isCategoryArchived,
+    epochDay = epochDay,
+    totalMinor = totalMinor,
+    entryCount = entryCount,
+    budgetLimitMinor = limitMinor,
 )

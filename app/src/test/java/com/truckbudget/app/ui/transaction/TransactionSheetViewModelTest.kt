@@ -8,7 +8,9 @@ import com.truckbudget.app.data.db.DbTestSupport.countRows
 import com.truckbudget.app.data.db.DbTestSupport.day
 import com.truckbudget.app.data.repo.AccountRepository
 import com.truckbudget.app.data.repo.CategoryRepository
+import com.truckbudget.app.data.repo.RecurringRepository
 import com.truckbudget.app.data.repo.TransactionRepository
+import com.truckbudget.app.domain.model.RepeatFrequency
 import com.truckbudget.app.domain.model.Transaction
 import com.truckbudget.app.domain.model.TransactionType
 import com.truckbudget.app.domain.service.MoneyParseError
@@ -48,6 +50,7 @@ class TransactionSheetViewModelTest {
     private lateinit var accounts: AccountRepository
     private lateinit var categories: CategoryRepository
     private lateinit var transactions: TransactionRepository
+    private lateinit var recurring: RecurringRepository
     private lateinit var vm: TransactionSheetViewModel
     private val notices = LedgerNotices()
 
@@ -63,15 +66,17 @@ class TransactionSheetViewModelTest {
         accounts = AccountRepository(db, clock)
         categories = CategoryRepository(db)
         transactions = TransactionRepository(db, clock)
+        recurring = RecurringRepository(db, transactions)
         eur = accounts.insert(account("Euro card", "EUR", createdAt = 1))
         eur2 = accounts.insert(account("Euro cash", "EUR", createdAt = 2))
         usd = accounts.insert(account("Dollar card", "USD", createdAt = 3))
         jpy = accounts.insert(account("Yen cash", "JPY", createdAt = 4))
-        vm = TransactionSheetViewModel(accounts, categories, transactions, clock, notices)
+        vm = mainDispatcher.track(TransactionSheetViewModel(accounts, categories, transactions, recurring, clock, notices))
     }
 
     @After
     fun tearDown() {
+        mainDispatcher.stopViewModels()
         db.close()
     }
 
@@ -385,6 +390,112 @@ class TransactionSheetViewModelTest {
         assertEquals(id, outcome.transaction.id)
         assertEquals(1_000_00L, outcome.transaction.amountMinor)
         assertNull(transactions.getById(id))
+    }
+
+    @Test
+    fun aNewEntryCanRepeat_andTheNextSlipStartsAtOnce() = runTest {
+        subscribe()
+        val open = openNew()
+        assertNull(open.repeat)
+        assertNull(open.nextDueEpochDay)
+        vm.onAmountChange("9.99")
+        vm.onCategoryChange(open.categories.first().id)
+        vm.onDateChange(day(2026, 12, 31))
+        vm.onRepeatChange(RepeatFrequency.MONTHLY)
+        assertEquals(day(2027, 1, 31), awaitState { it.repeat != null && it.categoryId != null }.nextDueEpochDay)
+
+        vm.save()
+        awaitState { it.outcome is SlipOutcome.Saved }
+        vm.consumeOutcome()
+
+        assertEquals(1, storedFeed().size)
+        val rule = recurring.observeAll().first().single().rule
+        assertEquals(9_99L, rule.amountMinor)
+        assertEquals(day(2027, 1, 31), rule.nextEpochDay)
+        vm.openNew()
+        assertNull(awaitState { it.isOpen && it.amountInput.isEmpty() }.repeat)
+    }
+
+    @Test
+    fun aDueEntry_opensFilledIn_andSavingItChanged_leavesTheRuleAsItWas() = runTest {
+        subscribe()
+        recurring.insertRepeating(
+            Transaction(
+                type = TransactionType.TRANSFER,
+                amountMinor = 100_00,
+                accountId = eur,
+                targetAccountId = usd,
+                targetAmountMinor = 108_00,
+                dateEpochDay = day(2026, 11, 12),
+            ),
+            RepeatFrequency.MONTHLY,
+        )
+        val rule = recurring.observeAll().first().single().rule
+        val due = day(2026, 12, 12)
+
+        vm.openDue(rule.id, due)
+        val open = awaitState { it.isDue && !it.isLoading && it.targetAccounts.isNotEmpty() }
+        assertTrue(open.needsTargetAmount)
+        assertEquals(listOf("100.00", "108.00"), listOf(open.amountInput, open.targetAmountInput))
+        assertEquals(due, open.dateEpochDay)
+        assertNull(open.editingId)
+
+        vm.onTargetAmountChange("105.50")
+        vm.save()
+        val saved = awaitState { it.outcome != null }.outcome as SlipOutcome.Saved
+        assertTrue(saved.isDue)
+
+        assertEquals(105_50L, transactions.getById(saved.transactionId)!!.targetAmountMinor)
+        val after = recurring.observeAll().first().single().rule
+        assertEquals(108_00L, after.targetAmountMinor)
+        assertEquals(day(2027, 1, 12), after.nextEpochDay)
+        val offer = notices.dueUndo.value!!
+        assertEquals(listOf(due, saved.transactionId), listOf(offer.dueEpochDay, offer.written!!.id))
+
+        // The ledger drew it a moment ago, and it has been written in since.
+        vm.consumeOutcome()
+        vm.openDue(rule.id, due)
+        awaitState { it.outcome == SlipOutcome.EntryMissing && !it.isOpen }
+        assertEquals(2, storedFeed().size)
+    }
+
+    @Test
+    fun correctingAnEntryJustWrittenIn_endsTheOfferToTakeItBack() = runTest {
+        subscribe()
+        val id = transactions.insert(
+            Transaction(type = TransactionType.EXPENSE, amountMinor = 5_00, accountId = eur, categoryId = GROCERIES, dateEpochDay = day(2026, 12, 8)),
+        )
+        notices.offerDueUndo(1, day(2026, 12, 8), transactions.getById(id), "Groceries", null)
+        vm.openEdit(id)
+        awaitState { it.editingId == id && !it.isLoading && it.accounts.size == 4 }
+
+        vm.onAmountChange("6.00")
+        vm.save()
+        awaitState { it.outcome is SlipOutcome.Saved }
+
+        assertNull(notices.dueUndo.value)
+    }
+
+    @Test
+    fun aSaveOrDeleteJustBeforeLeavingThePage_stillFinishes() = runTest {
+        subscribe()
+        val saving = openNew()
+        vm.onAmountChange("12.50")
+        vm.onCategoryChange(saving.categories.first().id)
+        awaitState { it.amountInput == "12.50" && it.categoryId != null }
+        vm.save()
+        mainDispatcher.stopViewModels()
+        val saved = storedFeed().single().transaction
+        assertEquals(12_50L, saved.amountMinor)
+
+        vm = mainDispatcher.track(TransactionSheetViewModel(accounts, categories, transactions, recurring, DbTestSupport.fixedClock(), notices))
+        subscribe()
+        vm.openEdit(saved.id)
+        awaitState { it.editingId == saved.id && !it.isLoading }
+        vm.delete()
+        mainDispatcher.stopViewModels()
+        assertNull(transactions.getById(saved.id))
+        assertEquals(saved.id, notices.undos.value.single().transaction.id)
     }
 
     // endregion

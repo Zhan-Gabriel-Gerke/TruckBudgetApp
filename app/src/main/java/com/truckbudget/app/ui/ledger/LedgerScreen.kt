@@ -1,8 +1,7 @@
 package com.truckbudget.app.ui.ledger
 
-import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,7 +13,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,8 +23,13 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.EventRepeat
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -35,29 +39,24 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.truckbudget.app.R
-import com.truckbudget.app.domain.model.TransactionType
-import com.truckbudget.app.ui.common.CategoryIcons
 import com.truckbudget.app.ui.common.ColumnHead
 import com.truckbudget.app.ui.common.DoubleRule
 import com.truckbudget.app.ui.common.EmptyPage
@@ -66,12 +65,8 @@ import com.truckbudget.app.ui.common.InkStampFab
 import com.truckbudget.app.ui.common.MoneyFormat
 import com.truckbudget.app.ui.common.PageMargin
 import com.truckbudget.app.ui.common.RollingFigures
-import com.truckbudget.app.ui.common.rememberRuleInProgress
-import com.truckbudget.app.ui.common.currentLocale
+import com.truckbudget.app.ui.common.columnStartRule
 import com.truckbudget.app.ui.theme.Ledger
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * The money column. On a phone it takes [MONEY_COLUMN_PHONE_SHARE] of the row, as it always
@@ -94,7 +89,10 @@ private const val HEAD_SCROLL_COLUMNS = 3.25f
 /**
  * The ledger page, stateless: the head of balances, the double rule, and the entries ruled by
  * day. [ruleInId] names an entry that has just been written; it rules in, then
- * [onRuleInFinished] fires.
+ * [onRuleInFinished] fires. While a search is open, its panel takes the place of the head and
+ * only the entries found are ruled below; the back gesture returns to the whole ledger.
+ * Repeating entries that have come due wait above the newest day; [writtenInId] is one of them
+ * just written in, which rules in without the page scrolling to it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,7 +106,15 @@ fun LedgerScreen(
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    searchActions: LedgerSearchActions = LedgerSearchActions(),
+    recurringActions: RecurringActions = RecurringActions(),
+    writtenInId: Long? = null,
+    onWrittenInFinished: () -> Unit = {},
 ) {
+    var showsRepeating by rememberSaveable { mutableStateOf(false) }
+    // Without an active account the page only says how to open one.
+    val search = state.search.takeIf { state.hasAccounts }
+    BackHandler(enabled = search != null, onBack = searchActions.onClose)
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
@@ -119,7 +125,31 @@ fun LedgerScreen(
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             TopAppBar(
                 modifier = Modifier.widthIn(max = PAGE_MAX_WIDTH),
-                title = { Text(stringResource(R.string.ledger_title)) },
+                title = {
+                    Text(stringResource(if (search == null) R.string.ledger_title else R.string.search_title))
+                },
+                navigationIcon = {
+                    if (search != null) {
+                        IconButton(onClick = searchActions.onClose) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = stringResource(R.string.search_close),
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    if (search == null && state.hasAccounts && state.repeating.isNotEmpty()) {
+                        IconButton(onClick = { showsRepeating = true }) {
+                            Icon(Icons.Outlined.EventRepeat, contentDescription = stringResource(R.string.repeat_title))
+                        }
+                    }
+                    if (search == null && state.hasAccounts && state.hasEntries) {
+                        IconButton(onClick = searchActions.onOpen) {
+                            Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.search_title))
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     scrolledContainerColor = MaterialTheme.colorScheme.background,
@@ -128,7 +158,8 @@ fun LedgerScreen(
             }
         },
         floatingActionButton = {
-            if (state.hasAccounts) {
+            // A new entry might not match the search, so it is written from the whole ledger.
+            if (state.hasAccounts && search == null) {
                 InkStampFab(
                     onClick = onAddEntry,
                     contentDescription = stringResource(R.string.ledger_add_entry),
@@ -140,7 +171,13 @@ fun LedgerScreen(
         // The paper fills the screen; the ruled block is capped and centred so that, on a wide
         // page, every figure stays within reach of its entry. Phones are narrower than the cap.
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = PAGE_MAX_WIDTH).fillMaxSize()) {
+        Column(
+            Modifier
+                .widthIn(max = PAGE_MAX_WIDTH)
+                .fillMaxSize()
+                // The last results must scroll clear of the keyboard.
+                .then(if (search != null) Modifier.imePadding() else Modifier),
+        ) {
             when {
                 state.isLoading -> Unit
                 !state.hasAccounts -> EmptyPage(
@@ -149,10 +186,15 @@ fun LedgerScreen(
                     actionLabel = stringResource(R.string.ledger_empty_accounts_action),
                     onAction = onOpenFirstAccount,
                 )
+                search != null -> {
+                    LedgerSearchPanel(search, searchActions.onChange)
+                    DoubleRule()
+                    SearchResults(state, search, ruleInId, onRuleInFinished, onEntryClick)
+                }
                 else -> {
                     LedgerHead(state.accounts)
                     DoubleRule()
-                    if (!state.hasEntries) {
+                    if (!state.hasEntries && state.due.isEmpty()) {
                         EmptyPage(
                             title = stringResource(R.string.ledger_empty_entries_title),
                             body = stringResource(R.string.ledger_empty_entries_body),
@@ -164,11 +206,27 @@ fun LedgerScreen(
                             onRuleInFinished = onRuleInFinished,
                             onEntryClick = onEntryClick,
                             listState = listState,
+                            recurringActions = recurringActions,
+                            writtenInId = writtenInId,
+                            onWrittenInFinished = onWrittenInFinished,
                         )
                     }
                 }
             }
         }
+        }
+    }
+    if (showsRepeating) {
+        if (state.repeating.isNotEmpty()) {
+            RepeatingSheet(
+                rows = state.repeating,
+                currentYear = state.currentYear,
+                onStop = recurringActions.onStop,
+                onDismiss = { showsRepeating = false },
+            )
+        } else if (!state.isLoading) {
+            // The last one was stopped: the slip closes, and stays closed when another is made.
+            LaunchedEffect(Unit) { showsRepeating = false }
         }
     }
 }
@@ -202,11 +260,7 @@ private fun LedgerHead(accounts: List<HeadAccount>) {
                     account = account,
                     modifier = Modifier
                         .width(columnWidth)
-                        .drawBehind {
-                            if (index > 0) {
-                                drawLine(rule, Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx())
-                            }
-                        },
+                        .then(if (index > 0) Modifier.columnStartRule(rule) else Modifier),
                 )
             }
         }
@@ -245,6 +299,34 @@ private fun HeadColumn(account: HeadAccount, modifier: Modifier = Modifier) {
 
 // region entries
 
+/**
+ * The entries found, with their own scroll position: the ledger behind keeps its place. Each
+ * new search starts from the top.
+ */
+@Composable
+private fun SearchResults(
+    state: LedgerUiState,
+    search: LedgerSearch,
+    ruleInId: Long?,
+    onRuleInFinished: () -> Unit,
+    onEntryClick: (Long) -> Unit,
+) {
+    if (!state.hasEntries) {
+        EmptyPage(
+            title = stringResource(R.string.search_empty_title),
+            body = stringResource(R.string.search_empty_body),
+        )
+        return
+    }
+    val listState = rememberLazyListState()
+    var shownFor by remember { mutableStateOf(search.form) }
+    LaunchedEffect(search.form) {
+        if (shownFor != search.form) listState.scrollToItem(0)
+        shownFor = search.form
+    }
+    LedgerEntries(state, ruleInId, onRuleInFinished, onEntryClick, listState)
+}
+
 @Composable
 private fun LedgerEntries(
     state: LedgerUiState,
@@ -252,9 +334,14 @@ private fun LedgerEntries(
     onRuleInFinished: () -> Unit,
     onEntryClick: (Long) -> Unit,
     listState: LazyListState,
+    recurringActions: RecurringActions = RecurringActions(),
+    writtenInId: Long? = null,
+    onWrittenInFinished: () -> Unit = {},
 ) {
-    val keys = remember(state.days) {
+    val keys = remember(state.days, state.due) {
         buildList {
+            if (state.due.isNotEmpty()) add(DUE_HEAD_KEY)
+            state.due.forEach { add(dueKey(it.id)) }
             state.days.forEach { day ->
                 add(dayKey(day.epochDay))
                 day.entries.forEach { add(it.id) }
@@ -268,6 +355,17 @@ private fun LedgerEntries(
         val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == index }
         if (!visible) listState.scrollToItem((index - 1).coerceAtLeast(0))
     }
+    // The list holds on to its first visible line, so an entry that comes due while the ledger is
+    // at the top would land out of sight above it.
+    val dueIds = remember(state.due) { state.due.mapTo(HashSet()) { it.id } }
+    val shownDueIds = remember { mutableSetOf<Long>().apply { addAll(dueIds) } }
+    SideEffect {
+        val isNewlyDue = dueIds.any { it !in shownDueIds }
+        if (isNewlyDue && listState.firstVisibleItemIndex == 0) listState.requestScrollToItem(0)
+        shownDueIds.clear()
+        shownDueIds.addAll(dueIds)
+    }
+    val dueActions = rememberSingleTaps(recurringActions)
     val reduceMotion = Ledger.reduceMotion
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -277,6 +375,25 @@ private fun LedgerEntries(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 96.dp),
     ) {
+        if (state.due.isNotEmpty()) {
+            item(key = DUE_HEAD_KEY, contentType = "day") {
+                val label = stringResource(R.string.repeat_section_due)
+                LedgerSectionHead(label, spoken = label, moneyWidth = moneyWidth)
+            }
+            items(state.due, key = { dueKey(it.id) }, contentType = { "due" }) { row ->
+                DueLine(
+                    row = row,
+                    currentYear = state.currentYear,
+                    moneyWidth = moneyWidth,
+                    actions = dueActions,
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = null,
+                        fadeOutSpec = null,
+                        placementSpec = if (reduceMotion) null else tween(220),
+                    ),
+                )
+            }
+        }
         state.days.forEach { day ->
             item(key = dayKey(day.epochDay), contentType = "day") {
                 DayHead(day, state.currentYear, moneyWidth)
@@ -285,8 +402,11 @@ private fun LedgerEntries(
                 EntryLine(
                     row = row,
                     moneyWidth = moneyWidth,
-                    ruleIn = row.id == ruleInId,
-                    onRuleInFinished = onRuleInFinished,
+                    ruleIn = row.id == ruleInId || row.id == writtenInId,
+                    onRuleInFinished = {
+                        if (row.id == ruleInId) onRuleInFinished()
+                        if (row.id == writtenInId) onWrittenInFinished()
+                    },
                     onClick = { onEntryClick(row.id) },
                     modifier = Modifier.animateItem(
                         fadeInSpec = null,
@@ -300,272 +420,10 @@ private fun LedgerEntries(
     }
 }
 
+private const val DUE_HEAD_KEY = "due"
+
+private fun dueKey(ruleId: Long) = "due-$ruleId"
+
 private fun dayKey(epochDay: Long) = "day-$epochDay"
-
-/** Draws the money column's left rule down a row, so the rows together make one column. */
-private fun Modifier.moneyColumnRule(color: Color, moneyWidth: Dp, layoutDirection: LayoutDirection) = drawBehind {
-    // Midway between the entry text's end padding and the money column.
-    val x = size.width - PageMargin.toPx() - moneyWidth.toPx() - PageMargin.toPx() / 2
-    val atX = if (layoutDirection == LayoutDirection.Rtl) size.width - x else x
-    drawLine(color, Offset(atX, 0f), Offset(atX, size.height), 1.dp.toPx())
-}
-
-@Composable
-private fun DayHead(day: DaySection, currentYear: Int, moneyWidth: Dp) {
-    val locale = currentLocale()
-    val date = remember(day.epochDay, currentYear, locale) { dayLabel(day.epochDay, currentYear, locale) }
-    val label = when (day.relativeDay) {
-        RelativeDay.TODAY -> stringResource(R.string.day_head_relative, stringResource(R.string.day_today), date)
-        RelativeDay.YESTERDAY ->
-            stringResource(R.string.day_head_relative, stringResource(R.string.day_yesterday), date)
-        RelativeDay.OTHER -> date
-    }
-    val resources = LocalResources.current
-    val spokenNets = day.nets.joinToString { MoneyFormat.spokenSigned(resources, it.minor, it.currencyCode) }
-    val spoken = if (day.nets.isEmpty()) label else stringResource(R.string.a11y_day_net, label, spokenNets)
-    val rule = Ledger.colors.ruleStrong
-    val columnRule = Ledger.colors.rule
-    val layoutDirection = LocalLayoutDirection.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .moneyColumnRule(columnRule, moneyWidth, layoutDirection)
-            .drawBehind {
-                val y = size.height - 0.5.dp.toPx()
-                drawLine(rule, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-            }
-            .clearAndSetSemantics {
-                heading()
-                contentDescription = spoken
-            }
-            .padding(horizontal = PageMargin)
-            .padding(top = 20.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.weight(1f).padding(end = PageMargin),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Column(
-            modifier = Modifier.width(moneyWidth),
-            horizontalAlignment = Alignment.End,
-        ) {
-            day.nets.forEach { net ->
-                AmountLine(
-                    figure = MoneyFormat.signed(net.minor, net.currencyCode),
-                    currencyCode = net.currencyCode,
-                    color = if (net.minor < 0) Ledger.colors.moneyOut else MaterialTheme.colorScheme.onSurfaceVariant,
-                    small = true,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun EntryLine(
-    row: EntryRow,
-    moneyWidth: Dp,
-    ruleIn: Boolean,
-    onRuleInFinished: () -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val progress by rememberRuleInProgress(play = ruleIn, onFinished = onRuleInFinished)
-    val rule = Ledger.colors.rule
-    val ink = Ledger.colors.ruleStrong
-    val layoutDirection = LocalLayoutDirection.current
-    val spoken = entryDescription(row)
-    val settle = with(LocalDensity.current) { 6.dp.toPx() }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clickable(onClickLabel = stringResource(R.string.a11y_edit_entry), onClick = onClick)
-            .clearAndSetSemantics { contentDescription = spoken }
-            .moneyColumnRule(rule, moneyWidth, layoutDirection)
-            .drawBehind {
-                // The hairline under the entry. While ruling in it draws left to right in the
-                // stronger rule ink, then rests as a hairline.
-                val y = size.height - 0.5.dp.toPx()
-                val width = size.width * progress
-                val startX = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
-                val color = if (progress < 1f) ink else rule
-                drawLine(color, Offset(startX, y), Offset(startX + width, y), 1.dp.toPx())
-            }
-            .padding(horizontal = PageMargin, vertical = 10.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        EntryText(row, Modifier.weight(1f).padding(end = PageMargin))
-        Column(
-            modifier = Modifier
-                .width(moneyWidth)
-                .graphicsLayer {
-                    alpha = 0.35f + 0.65f * progress
-                    translationY = (1f - progress) * settle
-                },
-            horizontalAlignment = Alignment.End,
-        ) {
-            EntryAmount(row)
-        }
-    }
-}
-
-@Composable
-private fun EntryText(row: EntryRow, modifier: Modifier = Modifier) {
-    val isTransfer = row.type == TransactionType.TRANSFER
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!isTransfer) {
-                Icon(
-                    imageVector = CategoryIcons.forKey(row.categoryIconKey),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(
-                text = if (isTransfer) {
-                    stringResource(R.string.entry_transfer_title, row.targetAccountName.orEmpty())
-                } else {
-                    row.categoryName.orEmpty()
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (isTransfer) Ledger.colors.transfer else MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (!row.note.isNullOrBlank()) {
-            Text(
-                text = row.note,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-        Text(
-            text = row.accountName,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 2.dp),
-        )
-    }
-}
-
-@Composable
-private fun EntryAmount(row: EntryRow) {
-    when (row.type) {
-        TransactionType.EXPENSE -> AmountLine(
-            figure = MoneyFormat.MINUS + MoneyFormat.unsigned(row.amountMinor, row.currencyCode),
-            currencyCode = row.currencyCode,
-            color = Ledger.colors.moneyOut,
-        )
-        TransactionType.INCOME -> AmountLine(
-            figure = MoneyFormat.unsigned(row.amountMinor, row.currencyCode),
-            currencyCode = row.currencyCode,
-            color = Ledger.colors.moneyIn,
-        )
-        TransactionType.TRANSFER -> {
-            val targetMinor = row.targetAmountMinor
-            val targetCode = row.targetCurrencyCode
-            if (row.isCrossCurrencyTransfer && targetMinor != null && targetCode != null) {
-                AmountLine(
-                    figure = MoneyFormat.unsigned(row.amountMinor, row.currencyCode),
-                    currencyCode = row.currencyCode,
-                    color = Ledger.colors.transfer,
-                )
-                AmountLine(
-                    figure = MoneyFormat.ARROW + " " + MoneyFormat.unsigned(targetMinor, targetCode),
-                    currencyCode = targetCode,
-                    color = Ledger.colors.transfer,
-                )
-            } else {
-                AmountLine(
-                    figure = MoneyFormat.ARROW + " " + MoneyFormat.unsigned(row.amountMinor, row.currencyCode),
-                    currencyCode = row.currencyCode,
-                    color = Ledger.colors.transfer,
-                )
-            }
-        }
-    }
-}
-
-/** A figure in the money column with its currency code set small after it. */
-@Composable
-private fun AmountLine(figure: String, currencyCode: String, color: Color, small: Boolean = false) {
-    FitWidth(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = figure,
-                style = if (small) MaterialTheme.typography.bodyMedium else Ledger.type.amount,
-                color = color,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.alignByBaseline(),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = currencyCode,
-                style = Ledger.type.currency,
-                color = color,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.alignByBaseline(),
-            )
-        }
-    }
-}
-
-@Composable
-private fun entryDescription(row: EntryRow): String {
-    val resources = LocalResources.current
-    return when (row.type) {
-        TransactionType.TRANSFER -> {
-            val sent = MoneyFormat.spokenSigned(resources, row.amountMinor, row.currencyCode)
-            val targetMinor = row.targetAmountMinor
-            val targetCode = row.targetCurrencyCode
-            if (row.isCrossCurrencyTransfer && targetMinor != null && targetCode != null) {
-                stringResource(
-                    R.string.a11y_entry_transfer_fx,
-                    sent,
-                    row.accountName,
-                    row.targetAccountName.orEmpty(),
-                    MoneyFormat.spokenSigned(resources, targetMinor, targetCode),
-                )
-            } else {
-                stringResource(R.string.a11y_entry_transfer, sent, row.accountName, row.targetAccountName.orEmpty())
-            }
-        }
-        else -> {
-            val signed = if (row.type == TransactionType.EXPENSE) -row.amountMinor else row.amountMinor
-            val amount = MoneyFormat.spokenSigned(resources, signed, row.currencyCode)
-            val title = row.categoryName.orEmpty()
-            if (row.note.isNullOrBlank()) {
-                stringResource(R.string.a11y_entry, amount, title, row.accountName)
-            } else {
-                stringResource(R.string.a11y_entry_note, amount, title, row.accountName, row.note)
-            }
-        }
-    }
-}
-
-/** "Sat 12 Dec", with the year only when it is not the current one. */
-internal fun dayLabel(epochDay: Long, currentYear: Int, locale: Locale): String {
-    val date = LocalDate.ofEpochDay(epochDay)
-    val skeleton = if (date.year == currentYear) "EEEdMMM" else "EEEdMMMy"
-    val pattern = DateFormat.getBestDateTimePattern(locale, skeleton)
-    return DateTimeFormatter.ofPattern(pattern, locale).format(date)
-}
 
 // endregion

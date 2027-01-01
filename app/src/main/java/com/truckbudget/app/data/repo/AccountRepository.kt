@@ -19,6 +19,7 @@ class AccountRepository @Inject constructor(
 ) {
     private val accountDao = database.accountDao()
     private val transactionDao = database.transactionDao()
+    private val recurringRuleDao = database.recurringRuleDao()
 
     /** Active accounts with their live balance, oldest first. */
     fun observeActiveWithBalance(): Flow<List<AccountWithBalance>> =
@@ -48,8 +49,8 @@ class AccountRepository @Inject constructor(
     /**
      * Overwrites the stored account with the same id, including its archived flag. The stored
      * `created_at_utc` is always kept. The currency may change only to one with the same
-     * [CurrencyScale], and only while no transaction refers to the account (as `account_id` or
-     * `target_account_id`); otherwise stored minor amounts would change meaning.
+     * [CurrencyScale], and only while no transaction or repeating entry refers to the account (as
+     * `account_id` or `target_account_id`); otherwise stored minor amounts would change meaning.
      *
      * @throws IllegalArgumentException If the name is blank, the currency is not supported, or the
      *   currency changes to one with another scale or on an account that has transactions.
@@ -69,8 +70,11 @@ class AccountRepository @Inject constructor(
                     "Account ${account.id} cannot change from ${stored.currencyCode} to " +
                         "${account.currencyCode}: the minor-unit scales differ"
                 }
-                require(transactionDao.countReferencingAccount(account.id) == 0) {
-                    "Account ${account.id} has transactions; its currency cannot change"
+                require(
+                    transactionDao.countReferencingAccount(account.id) == 0 &&
+                        recurringRuleDao.countReferencingAccount(account.id) == 0,
+                ) {
+                    "Account ${account.id} has transactions or repeats; its currency cannot change"
                 }
             }
             accountDao.update(account.copy(createdAtUtc = stored.createdAtUtc).toEntity())

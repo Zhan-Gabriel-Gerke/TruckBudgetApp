@@ -565,7 +565,7 @@ class TransactionRepositoryTest {
         repo.insert(transfer(from = eur, to = eur2, amount = 20_000, date = day(2026, 12, 5)))
         repo.insert(transfer(from = eur, to = usd, amount = 20_000, targetAmount = 21_000))
 
-        val eurRows = repo.observeMonthlyExpensesByCategory("EUR", start, end).first()
+        val eurRows = repo.observeExpensesByCategory("EUR", start, end).first()
 
         assertEquals(listOf(2L, 1L), eurRows.map { it.categoryId })
         assertEquals(listOf(3_000L, 1_500L), eurRows.map { it.totalMinor })
@@ -573,10 +573,10 @@ class TransactionRepositoryTest {
         assertEquals(listOf("ic_dining", "ic_groceries"), eurRows.map { it.iconKey })
         assertEquals(listOf(0xFFFF9800, 0xFF4CAF50), eurRows.map { it.colorHex })
 
-        val usdRows = repo.observeMonthlyExpensesByCategory("USD", start, end).first()
+        val usdRows = repo.observeExpensesByCategory("USD", start, end).first()
         assertEquals(listOf(1L to 9_999L), usdRows.map { it.categoryId to it.totalMinor })
 
-        assertTrue(repo.observeMonthlyExpensesByCategory("GBP", start, end).first().isEmpty())
+        assertTrue(repo.observeExpensesByCategory("GBP", start, end).first().isEmpty())
     }
 
     @Test
@@ -586,7 +586,7 @@ class TransactionRepositoryTest {
         repo.insert(expense(eur, 100, category = 3, date = d - 1))
         repo.insert(expense(eur, 100, category = 3, date = d + 1))
 
-        val rows = repo.observeMonthlyExpensesByCategory("EUR", d, d).first()
+        val rows = repo.observeExpensesByCategory("EUR", d, d).first()
 
         assertEquals(listOf(3L to 100L), rows.map { it.categoryId to it.totalMinor })
     }

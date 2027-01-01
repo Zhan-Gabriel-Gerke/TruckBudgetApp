@@ -80,6 +80,7 @@ import com.truckbudget.app.ui.common.MoneyFormat
 import com.truckbudget.app.ui.common.PageMargin
 import com.truckbudget.app.ui.common.RollingFigures
 import com.truckbudget.app.ui.common.RuledTab
+import com.truckbudget.app.ui.common.RuledTabRow
 import com.truckbudget.app.ui.common.RuledTextField
 import com.truckbudget.app.ui.common.labelRes
 import com.truckbudget.app.ui.common.moneyParseMessage
@@ -331,15 +332,15 @@ fun ColumnScope.AccountEditorSlip(editor: AccountEditorState, actions: AccountEd
         value = editor.name,
         onValueChange = actions.onNameChange,
         label = stringResource(R.string.account_name),
-        isError = nameError != null,
+        errorMessage = nameError,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
         modifier = Modifier.fillMaxWidth(),
     )
     FieldNote(text = nameError, isError = true)
     Gap(16.dp)
 
-    ColumnHead(stringResource(R.string.account_type), Modifier.padding(bottom = 6.dp))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    ColumnHead(stringResource(R.string.account_type), Modifier.padding(bottom = 2.dp))
+    RuledTabRow {
         AccountType.entries.forEach { type ->
             RuledTab(
                 selected = type == editor.type,
@@ -377,7 +378,7 @@ fun ColumnScope.AccountEditorSlip(editor: AccountEditorState, actions: AccountEd
         value = editor.initialBalanceInput,
         onValueChange = actions.onInitialBalanceChange,
         label = stringResource(R.string.account_starting_balance),
-        isError = balanceError != null,
+        errorMessage = balanceError,
         suffix = { Text(editor.currencyCode, style = Ledger.type.currency, modifier = Modifier.padding(start = 6.dp)) },
         textStyle = MaterialTheme.typography.titleLarge.copy(textAlign = TextAlign.End),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),

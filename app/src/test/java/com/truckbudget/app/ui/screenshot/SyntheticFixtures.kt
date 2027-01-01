@@ -11,11 +11,23 @@ import com.truckbudget.app.data.db.entity.BudgetWithSpent
 import com.truckbudget.app.data.db.entity.CategoryExpense
 import com.truckbudget.app.data.db.entity.MonthlyBudgetEntity
 import com.truckbudget.app.data.db.entity.TransactionEntity
+import com.truckbudget.app.data.db.entity.RecurringRuleEntity
+import com.truckbudget.app.data.db.entity.RecurringRuleWithDetails
 import com.truckbudget.app.data.db.entity.TransactionWithDetails
 import com.truckbudget.app.data.repo.toDomain
 import com.truckbudget.app.data.settings.ThemeMode
 import com.truckbudget.app.domain.model.AccountType
 import com.truckbudget.app.domain.model.CategoryType
+import com.truckbudget.app.domain.model.DailyCategorySpend
+import com.truckbudget.app.domain.model.DatePeriod
+import com.truckbudget.app.domain.model.MonthlyBudget
+import com.truckbudget.app.domain.service.SpendingReportCalculator
+import com.truckbudget.app.domain.service.SpendingTrendCalculator
+import com.truckbudget.app.ui.spending.CategoryTransactionsPage
+import com.truckbudget.app.ui.spending.CategoryTransactionsUiState
+import com.truckbudget.app.ui.spending.SpendingPage
+import com.truckbudget.app.ui.spending.SpendingUiState
+import com.truckbudget.app.domain.model.RepeatFrequency
 import com.truckbudget.app.domain.model.TransactionType
 import com.truckbudget.app.domain.service.MoneyParseError
 import com.truckbudget.app.ui.accounts.AccountsUiState
@@ -25,6 +37,7 @@ import com.truckbudget.app.ui.budgets.BudgetEditorState
 import com.truckbudget.app.ui.budgets.BudgetsPage
 import com.truckbudget.app.ui.budgets.BudgetsUiState
 import com.truckbudget.app.ui.budgets.BudgetsViewModel
+import com.truckbudget.app.ui.ledger.LedgerSearchForm
 import com.truckbudget.app.ui.ledger.LedgerUiState
 import com.truckbudget.app.ui.ledger.LedgerViewModel
 import com.truckbudget.app.ui.settings.BiometricAvailability
@@ -35,6 +48,7 @@ import com.truckbudget.app.ui.transaction.AccountOption
 import com.truckbudget.app.ui.transaction.CategoryOption
 import com.truckbudget.app.ui.transaction.EntryMode
 import com.truckbudget.app.ui.transaction.TransactionSheetUiState
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -118,6 +132,78 @@ object SyntheticFixtures {
         today = TODAY,
     )
 
+    private fun rule(
+        frequency: RepeatFrequency,
+        next: LocalDate,
+        entry: TransactionWithDetails,
+    ) = RecurringRuleWithDetails(
+        rule = entry.transaction.let { t ->
+            RecurringRuleEntity(
+                id = t.id,
+                type = t.type,
+                amountMinor = t.amountMinor,
+                accountId = t.accountId,
+                targetAccountId = t.targetAccountId,
+                targetAmountMinor = t.targetAmountMinor,
+                categoryId = t.categoryId,
+                note = t.note,
+                frequency = frequency,
+                anchorEpochDay = t.dateEpochDay,
+                nextEpochDay = next.toEpochDay(),
+                createdAtUtc = t.createdAtUtc,
+            )
+        },
+        accountName = entry.accountName,
+        targetAccountName = entry.targetAccountName,
+        categoryName = entry.categoryName,
+        categoryIconKey = entry.categoryIconKey,
+    )
+
+    /** Two repeating entries due, and one more to come next month. */
+    val ledgerDue: LedgerUiState = LedgerViewModel.buildState(
+        active = accounts.map { AccountWithBalance(it, balances.getValue(it.id)) },
+        all = accounts.map { it.toDomain() },
+        feed = feed,
+        today = TODAY,
+        rules = listOf(
+            rule(
+                RepeatFrequency.MONTHLY,
+                LocalDate.of(2026, 12, 10),
+                row(1, TransactionType.EXPENSE, 64_20, 1, today - 32, categoryId = 5, note = "Electricity"),
+            ),
+            rule(
+                RepeatFrequency.WEEKLY,
+                TODAY,
+                row(2, TransactionType.TRANSFER, 25_00, 1, today - 7, target = 4),
+            ),
+            rule(
+                RepeatFrequency.MONTHLY,
+                LocalDate.of(2027, 1, 11),
+                row(3, TransactionType.INCOME, 2_450_00, 1, today - 1, categoryId = 15),
+            ),
+        ),
+    )
+
+    private fun searching(form: LedgerSearchForm) = LedgerViewModel.buildState(
+        active = accounts.map { AccountWithBalance(it, balances.getValue(it.id)) },
+        all = accounts.map { it.toDomain() },
+        feed = feed,
+        today = TODAY,
+        searchForm = form,
+    )
+
+    val ledgerSearch = searching(
+        LedgerSearchForm(
+            query = "card",
+            types = setOf(TransactionType.EXPENSE, TransactionType.TRANSFER),
+            startEpochDay = LocalDate.of(2026, 12, 1).toEpochDay(),
+            endEpochDay = today,
+            minInput = "20",
+        ),
+    )
+
+    val ledgerSearchEmpty = searching(LedgerSearchForm(query = "umbrella"))
+
     val ledgerNoAccounts = LedgerUiState(isLoading = false)
 
     val accountsPage = AccountsUiState(
@@ -161,6 +247,10 @@ object SyntheticFixtures {
         note = "Cash for the trip",
     )
 
+    val sheetRepeat = sheetTransferFx.copy(targetAccountId = 4, targetAmountInput = "", repeat = RepeatFrequency.MONTHLY)
+
+    val sheetDue = sheetExpense.copy(isDue = true, categoryId = 5, amountInput = "64.20", note = "Electricity")
+
     val sheetError = sheetExpense.copy(
         amountInput = "12.345",
         amountError = MoneyParseError.TOO_MANY_DECIMALS,
@@ -183,6 +273,7 @@ object SyntheticFixtures {
         limits: Map<Long, Long>,
         expenses: List<CategoryExpense>,
         currencies: List<String> = listOf("EUR", "USD", "JPY"),
+        previousLimits: Map<Long, Long> = emptyMap(),
     ): BudgetsPage {
         val spentById = expenses.associate { it.categoryId to it.totalMinor }
         return BudgetsViewModel.buildPage(
@@ -200,6 +291,9 @@ object SyntheticFixtures {
             },
             expenses = expenses.sortedByDescending { it.totalMinor },
             categories = categories,
+            previousBudgets = previousLimits.entries.mapIndexed { index, (categoryId, limit) ->
+                MonthlyBudget(index + 100L, categoryId, month.minusMonths(1).toString(), "EUR", limit)
+            },
         )
     }
 
@@ -219,6 +313,8 @@ object SyntheticFixtures {
     )
 
     /** November: over in total, so the head's last column reads Over in red. */
+    val budgetsPastMonth = budgets.copy(page = budgets.page.copy(month = YearMonth.of(2026, 11)))
+
     val budgetsOver = BudgetsUiState(
         isLoading = false,
         page = budgetsPage(
@@ -232,6 +328,18 @@ object SyntheticFixtures {
     val budgetsNoLimits = BudgetsUiState(
         isLoading = false,
         page = budgetsPage(december, emptyMap(), decemberSpending.take(4), currencies = listOf("EUR")),
+    )
+
+    /** December with no budgets yet, and November's four limits ready to copy. */
+    val budgetsCopyOffer = BudgetsUiState(
+        isLoading = false,
+        page = budgetsPage(
+            month = december,
+            limits = emptyMap(),
+            expenses = decemberSpending.take(4),
+            currencies = listOf("EUR"),
+            previousLimits = mapOf(1L to 400_00L, 2L to 120_00L, 3L to 80_00L, 5L to 150_00L),
+        ),
     )
 
     /** The same retained reports with no active EUR account: readable, but no new-budget stamp. */
@@ -257,6 +365,152 @@ object SyntheticFixtures {
 
     // endregion
 
+    // region spending
+
+    private fun daily(categoryId: Long, date: LocalDate, minor: Long, count: Int = 1, limit: Long? = null) =
+        DefaultCategories.all.first { it.id == categoryId }.let { category ->
+            DailyCategorySpend(
+                categoryId = category.id,
+                categoryName = category.name,
+                categoryIconKey = category.iconKey,
+                isCategoryArchived = false,
+                epochDay = date.toEpochDay(),
+                totalMinor = minor,
+                entryCount = count,
+                budgetLimitMinor = limit,
+            )
+        }
+
+    /** A page built by the real calculators, as the view model builds it. */
+    private fun spendingPage(
+        period: DatePeriod,
+        rows: List<DailyCategorySpend>,
+        currencies: List<String> = listOf("EUR", "USD", "JPY"),
+        currencyCode: String = "EUR",
+    ): SpendingPage {
+        val report = SpendingReportCalculator.build(rows)
+        return SpendingPage(
+            hasAccounts = true,
+            currencies = currencies,
+            currencyCode = currencyCode,
+            period = period,
+            today = TODAY,
+            firstDayOfWeek = DayOfWeek.MONDAY,
+            report = report,
+            trend = SpendingTrendCalculator.build(period, report.days, DayOfWeek.MONDAY),
+        )
+    }
+
+    private fun dec(day: Int): LocalDate = LocalDate.of(2026, 12, day)
+
+    /** December so far, spread over the days; Dining went over its 120.00 budget. */
+    private val decemberRows = listOf(
+        daily(1, dec(1), 88_40, 2, limit = 400_00), daily(1, dec(5), 96_10, 2, limit = 400_00),
+        daily(1, dec(9), 115_50, 3, limit = 400_00), daily(1, dec(12), 42_80, 1, limit = 400_00),
+        daily(2, dec(3), 46_00, 2, limit = 120_00), daily(2, dec(7), 74_00, 2, limit = 120_00),
+        daily(2, dec(12), 18_50, 1, limit = 120_00),
+        daily(5, dec(2), 150_00, 1, limit = 150_00),
+        daily(8, dec(6), 64_90, 2),
+        daily(12, dec(10), 45_00, 1),
+        daily(6, dec(9), 27_90, 1),
+        daily(3, dec(4), 11_60, 2, limit = 80_00), daily(3, dec(11), 11_60, 2, limit = 80_00),
+        daily(13, dec(1), 12_99, 1),
+        daily(11, dec(8), 3_50, 1),
+    )
+
+    val spendingMonth = SpendingUiState(
+        isLoading = false,
+        page = spendingPage(DatePeriod.Month(december), decemberRows),
+    )
+
+    /** A month gone by: its bar also offers the way back to this month. */
+    val spendingPastMonth = SpendingUiState(
+        isLoading = false,
+        page = spendingPage(
+            DatePeriod.Month(YearMonth.of(2026, 11)),
+            listOf(daily(5, LocalDate.of(2026, 11, 2), 149_00), daily(1, LocalDate.of(2026, 11, 18), 96_10, 3)),
+        ),
+    )
+
+    /** The week of 7 December: daily columns named by weekday; no budget flags outside a month. */
+    val spendingWeek = SpendingUiState(
+        isLoading = false,
+        page = spendingPage(
+            DatePeriod.Week(dec(7)),
+            decemberRows.filter { it.epochDay in dec(7).toEpochDay()..dec(13).toEpochDay() },
+        ),
+    )
+
+    /** The year: monthly columns, one category archived, a share too small to show. */
+    val spendingYear = SpendingUiState(
+        isLoading = false,
+        page = spendingPage(
+            DatePeriod.Year(2026),
+            (1..12).flatMap { month ->
+                val first = LocalDate.of(2026, month, 1)
+                listOf(
+                    daily(1, first.plusDays(3), 280_00L + month * 11_35L, 9),
+                    daily(4, first, 950_00, 1),
+                    daily(2, first.plusDays(9), 95_00L + (month % 4) * 30_00L, 4),
+                    daily(9, first.plusDays(14), if (month == 8) 1_240_00 else 0L, if (month == 8) 3 else 0),
+                ).filter { it.totalMinor > 0 }
+            } + daily(7, LocalDate.of(2026, 3, 14), 60_00, 1).copy(isCategoryArchived = true, categoryName = "Cinema club") +
+                daily(11, LocalDate.of(2026, 6, 2), 1_20),
+        ),
+    )
+
+    /** Very large figures in a zero-decimal currency, for FitWidth and the axis. */
+    val spendingLarge = SpendingUiState(
+        isLoading = false,
+        page = spendingPage(
+            DatePeriod.Month(december),
+            listOf(
+                daily(4, dec(1), 98_765_432_100, 1),
+                daily(9, dec(4), 12_345_678_900, 2),
+                daily(1, dec(6), 4_321_000, 14),
+            ),
+            currencyCode = "JPY",
+        ),
+    )
+
+    val spendingEmpty = SpendingUiState(
+        isLoading = false,
+        page = spendingPage(DatePeriod.Day(TODAY.plusDays(1)), emptyList()),
+    )
+
+    val spendingError = SpendingUiState(
+        isLoading = false,
+        page = spendingPage(DatePeriod.AllTime, emptyList()).copy(isError = true),
+    )
+
+    /** Groceries in December: the entries behind the first spending line. */
+    val categoryTransactions: CategoryTransactionsUiState = run {
+        val feed = listOf(
+            row(31, TransactionType.EXPENSE, 42_80, 1, dec(12).toEpochDay(), categoryId = 1, note = "Market, weekly shop"),
+            row(30, TransactionType.EXPENSE, 61_20, 5, dec(9).toEpochDay(), categoryId = 1),
+            row(29, TransactionType.EXPENSE, 31_10, 1, dec(9).toEpochDay(), categoryId = 1, note = "Bakery"),
+            row(28, TransactionType.EXPENSE, 23_20, 1, dec(9).toEpochDay(), categoryId = 1),
+            row(27, TransactionType.EXPENSE, 96_10, 1, dec(5).toEpochDay(), categoryId = 1, note = "Big shop"),
+        )
+        CategoryTransactionsUiState(
+            isLoading = false,
+            page = CategoryTransactionsPage(
+                categoryId = 1,
+                categoryName = "Groceries",
+                categoryIconKey = "ic_groceries",
+                isCategoryArchived = false,
+                currencyCode = "EUR",
+                period = DatePeriod.Month(december),
+                totalMinor = feed.sumOf { it.transaction.amountMinor },
+                entryCount = feed.size,
+                days = LedgerViewModel.buildDays(feed, feed.associate { it.transaction.accountId to "EUR" }, TODAY),
+                currentYear = TODAY.year,
+            ),
+        )
+    }
+
+    // endregion
+
     // region settings
 
     val settings = SettingsUiState(
@@ -268,7 +522,7 @@ object SyntheticFixtures {
 
     val settingsImportSuccess = settings.copy(
         biometricLockEnabled = true,
-        notice = SettingsNotice.ImportSucceeded(BackupCounts(5, 20, 142, 5)),
+        notice = SettingsNotice.ImportSucceeded(BackupCounts(5, 20, 142, 5, 3)),
     )
 
     val settingsImportBusy = settings.copy(operation = SettingsOperation.IMPORT)

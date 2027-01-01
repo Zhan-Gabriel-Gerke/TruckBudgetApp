@@ -5,15 +5,18 @@ import androidx.lifecycle.viewModelScope
 import com.truckbudget.app.data.repo.AccountRepository
 import com.truckbudget.app.data.repo.CategoryRepository
 import com.truckbudget.app.data.repo.InvalidTransactionException
+import com.truckbudget.app.data.repo.RecurringRepository
 import com.truckbudget.app.data.repo.TransactionRepository
 import com.truckbudget.app.domain.model.Account
 import com.truckbudget.app.domain.model.Category
 import com.truckbudget.app.domain.model.CategoryType
+import com.truckbudget.app.domain.model.RepeatFrequency
 import com.truckbudget.app.domain.model.Transaction
 import com.truckbudget.app.domain.model.TransactionType
 import com.truckbudget.app.domain.service.MoneyParseError
 import com.truckbudget.app.domain.service.MoneyParseResult
 import com.truckbudget.app.domain.service.MoneyParser
+import com.truckbudget.app.domain.service.RecurrenceSchedule
 import com.truckbudget.app.domain.service.ValidationReason
 import com.truckbudget.app.ui.common.MoneyFormat
 import com.truckbudget.app.ui.ledger.LedgerMessage
@@ -22,10 +25,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +36,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The three kinds of entry the slip writes. */
 enum class EntryMode(val transactionType: TransactionType) {
@@ -55,6 +58,9 @@ enum class EntryMode(val transactionType: TransactionType) {
     }
 }
 
+/** One date of a repeating entry. */
+data class DueDate(val ruleId: Long, val epochDay: Long)
+
 data class AccountOption(val id: Long, val name: String, val currencyCode: String)
 
 data class CategoryOption(val id: Long, val name: String, val iconKey: String)
@@ -64,7 +70,8 @@ enum class SlipField { AMOUNT, ACCOUNT, CATEGORY, TARGET_ACCOUNT, TARGET_AMOUNT,
 
 /** What happened when the slip closed with a write. */
 sealed interface SlipOutcome {
-    data class Saved(val transactionId: Long, val isNew: Boolean) : SlipOutcome
+    /** [isDue]: it came from a repeating entry and can be taken back, see [LedgerNotices.dueUndo]. */
+    data class Saved(val transactionId: Long, val isNew: Boolean, val isDue: Boolean = false) : SlipOutcome
 
     /**
      * [transaction] is the deleted row. Its undo offer has already been queued in
@@ -81,6 +88,8 @@ data class TransactionSheetUiState(
     /** True while an existing entry is being read for editing. */
     val isLoading: Boolean = false,
     val editingId: Long? = null,
+    /** The slip holds a due entry, to be written in with its changes. */
+    val isDue: Boolean = false,
     val mode: EntryMode = EntryMode.EXPENSE,
     /** Accounts the entry can be written against: active ones, plus the entry's own if archived. */
     val accounts: List<AccountOption> = emptyList(),
@@ -95,6 +104,8 @@ data class TransactionSheetUiState(
     val targetAmountInput: String = "",
     val dateEpochDay: Long = 0,
     val note: String = "",
+    /** How a new entry repeats; `null` for once. Always `null` while editing. */
+    val repeat: RepeatFrequency? = null,
     val amountError: MoneyParseError? = null,
     val targetAmountError: MoneyParseError? = null,
     /** The repository's verdict on the last save, shown next to [SlipField] of the reason. */
@@ -105,6 +116,10 @@ data class TransactionSheetUiState(
     val outcome: SlipOutcome? = null,
 ) {
     val isEditing: Boolean get() = editingId != null
+
+    /** When a repeating entry comes due next, or `null` if it does not repeat. */
+    val nextDueEpochDay: Long?
+        get() = repeat?.let { RecurrenceSchedule.nextAfter(it, dateEpochDay, dateEpochDay) }
 
     val sourceCurrency: String? get() = accounts.firstOrNull { it.id == accountId }?.currencyCode
 
@@ -122,6 +137,8 @@ private data class SlipForm(
     val isOpen: Boolean = false,
     val isLoading: Boolean = false,
     val editingId: Long? = null,
+    /** The date of a repeating entry this slip writes in. */
+    val due: DueDate? = null,
     /** Archived accounts and category the edited entry already uses; they stay selectable. */
     val keptAccountIds: Set<Long> = emptySet(),
     val keptCategoryId: Long? = null,
@@ -133,6 +150,7 @@ private data class SlipForm(
     val targetAmountInput: String = "",
     val dateEpochDay: Long = 0,
     val note: String = "",
+    val repeat: RepeatFrequency? = null,
     val amountError: MoneyParseError? = null,
     val targetAmountError: MoneyParseError? = null,
     val validationError: ValidationReason? = null,
@@ -151,6 +169,7 @@ class TransactionSheetViewModel @Inject constructor(
     private val accountRepository: AccountRepository,
     categoryRepository: CategoryRepository,
     private val transactionRepository: TransactionRepository,
+    private val recurringRepository: RecurringRepository,
     private val clock: Clock,
     private val notices: LedgerNotices,
 ) : ViewModel() {
@@ -239,35 +258,50 @@ class TransactionSheetViewModel @Inject constructor(
                 updateIfCurrent(token) { SlipForm(outcome = SlipOutcome.EntryMissing) }
                 return@launch
             }
-            val source = accountRepository.getById(stored.accountId)
-            val target = stored.targetAccountId?.let { accountRepository.getById(it) }
-            updateIfCurrent(token) {
-                SlipForm(
-                isOpen = true,
+            val loaded = formOf(stored).copy(
                 editingId = stored.id,
                 keptAccountIds = setOfNotNull(stored.accountId, stored.targetAccountId),
                 keptCategoryId = stored.categoryId,
-                mode = EntryMode.of(stored.type),
-                accountId = stored.accountId,
-                targetAccountId = stored.targetAccountId,
-                categoryId = stored.categoryId,
-                amountInput = source?.let { MoneyFormat.editable(stored.amountMinor, it.currencyCode) }
-                    .orEmpty(),
-                targetAmountInput = if (source != null && target != null &&
-                    source.currencyCode != target.currencyCode
-                ) {
-                    MoneyFormat.editable(
-                        stored.targetAmountMinor ?: stored.amountMinor,
-                        target.currencyCode,
-                    )
-                } else {
-                    ""
-                },
-                dateEpochDay = stored.dateEpochDay,
-                note = stored.note.orEmpty(),
-                )
-            }
+            )
+            updateIfCurrent(token) { loaded }
         }
+    }
+
+    /**
+     * Opens the slip on the entry of repeating entry [ruleId] due on [dueEpochDay], to be changed
+     * before it is written in. Saving it moves the repeating entry on, which itself stays as it was.
+     */
+    fun openDue(ruleId: Long, dueEpochDay: Long) {
+        val token = newSession()
+        val due = DueDate(ruleId, dueEpochDay)
+        form.value = SlipForm(isOpen = true, isLoading = true, due = due)
+        openJob = viewModelScope.launch {
+            val entry = recurringRepository.dueEntry(ruleId, dueEpochDay)
+            // Written in or stopped since the ledger drew it: close and say so.
+            val loaded = entry?.let { formOf(it).copy(due = due) } ?: SlipForm(outcome = SlipOutcome.EntryMissing)
+            updateIfCurrent(token) { loaded }
+        }
+    }
+
+    /** An open slip filled in with [entry]. */
+    private suspend fun formOf(entry: Transaction): SlipForm {
+        val source = accountRepository.getById(entry.accountId)
+        val target = entry.targetAccountId?.let { accountRepository.getById(it) }
+        return SlipForm(
+            isOpen = true,
+            mode = EntryMode.of(entry.type),
+            accountId = entry.accountId,
+            targetAccountId = entry.targetAccountId,
+            categoryId = entry.categoryId,
+            amountInput = source?.let { MoneyFormat.editable(entry.amountMinor, it.currencyCode) }.orEmpty(),
+            targetAmountInput = if (source != null && target != null && source.currencyCode != target.currencyCode) {
+                MoneyFormat.editable(entry.targetAmountMinor ?: entry.amountMinor, target.currencyCode)
+            } else {
+                ""
+            },
+            dateEpochDay = entry.dateEpochDay,
+            note = entry.note.orEmpty(),
+        )
     }
 
     /** Closes the slip; whatever it was still loading or saving no longer writes into the form. */
@@ -318,6 +352,8 @@ class TransactionSheetViewModel @Inject constructor(
     fun onDateChange(epochDay: Long) = edit { it.copy(dateEpochDay = epochDay) }
 
     fun onNoteChange(note: String) = edit { it.copy(note = note) }
+
+    fun onRepeatChange(repeat: RepeatFrequency?) = edit { it.copy(repeat = repeat) }
 
     /**
      * Parses the amounts and writes the entry. Parse errors stay on the slip; the repository's
@@ -379,38 +415,60 @@ class TransactionSheetViewModel @Inject constructor(
 
         form.update { it.copy(isSaving = true, validationError = null, unexpectedError = false) }
         val token = session
-        // Not cancelled on dismiss: a write that has started finishes. A late success is dropped
-        // quietly (the entry is in the ledger); a late failure becomes a ledger message.
+        // Not cancelled on dismiss or when the page is left: a write that has started finishes.
+        // A late success is dropped quietly (the entry is in the ledger); a late failure becomes
+        // a ledger message.
         viewModelScope.launch {
-            val editingId = current.editingId
-            try {
-                val id = if (editingId == null) {
-                    transactionRepository.insert(draft)
-                } else {
-                    transactionRepository.update(draft)
-                    editingId
+            withContext(NonCancellable) {
+                val editingId = current.editingId
+                val due = current.due
+                try {
+                    val id = when {
+                        editingId != null -> {
+                            transactionRepository.update(draft)
+                            // Taking back what wrote it would now throw this correction away.
+                            notices.dropDueUndoOfEntry(editingId)
+                            editingId
+                        }
+                        due != null -> writeDue(due, draft, state)
+                        current.repeat != null -> recurringRepository.insertRepeating(draft, current.repeat)
+                        else -> transactionRepository.insert(draft)
+                    }
+                    val outcome = SlipOutcome.Saved(id, isNew = editingId == null, isDue = due != null)
+                    updateIfCurrent(token) { it.copy(isSaving = false, outcome = outcome) }
+                } catch (error: InvalidTransactionException) {
+                    saveFailed(token, error.reason) { it.copy(isSaving = false, validationError = error.reason) }
+                } catch (_: CancellationException) {
+                    // CancellationException, here from a database that was shut down, is an
+                    // IllegalStateException; never report it as a deleted entry.
+                    saveFailed(token, null) { it.copy(isSaving = false, unexpectedError = true) }
+                } catch (_: IllegalStateException) {
+                    // The entry was deleted while the slip was open.
+                    saveFailed(token, null, entryGone = true) { it.copy(isSaving = false, unexpectedError = true) }
+                } catch (_: RuntimeException) {
+                    // A refused id, or the database could not write (a full disk, for one).
+                    saveFailed(token, null) { it.copy(isSaving = false, unexpectedError = true) }
                 }
-                val outcome = SlipOutcome.Saved(id, isNew = editingId == null)
-                updateIfCurrent(token) { it.copy(isSaving = false, outcome = outcome) }
-            } catch (error: InvalidTransactionException) {
-                saveFailed(token, error.reason) { it.copy(isSaving = false, validationError = error.reason) }
-            } catch (cancelled: CancellationException) {
-                // CancellationException is an IllegalStateException; never report it as a
-                // deleted entry. This coroutine's own cancellation goes on up.
-                currentCoroutineContext().ensureActive()
-                saveFailed(token, null) { it.copy(isSaving = false, unexpectedError = true) }
-            } catch (_: IllegalStateException) {
-                // The entry was deleted while the slip was open.
-                saveFailed(token, null, entryGone = true) { it.copy(isSaving = false, unexpectedError = true) }
-            } catch (_: IllegalArgumentException) {
-                saveFailed(token, null) { it.copy(isSaving = false, unexpectedError = true) }
             }
         }
     }
 
+    /** Writes [draft] in for [due] and offers to take it back. @throws IllegalStateException If it was no longer due. */
+    private suspend fun writeDue(due: DueDate, draft: Transaction, state: TransactionSheetUiState): Long {
+        val written = checkNotNull(recurringRepository.writeDue(due.ruleId, due.epochDay, draft))
+        notices.offerDueUndo(
+            ruleId = due.ruleId,
+            dueEpochDay = due.epochDay,
+            written = written,
+            categoryName = state.categories.firstOrNull { it.id == written.categoryId }?.name,
+            targetAccountName = state.targetAccounts.firstOrNull { it.id == written.targetAccountId }?.name,
+        )
+        return written.id
+    }
+
     /**
      * Deletes the entry being edited. The undo offer goes to [LedgerNotices] whether or not the
-     * slip is still open when the delete lands, so it is never lost with a dismissed slip.
+     * slip (or its page) is still open when the delete lands, so it is never lost with them.
      */
     fun delete() {
         val id = form.value.editingId ?: return
@@ -418,30 +476,30 @@ class TransactionSheetViewModel @Inject constructor(
         form.update { it.copy(isSaving = true) }
         val token = session
         viewModelScope.launch {
-            // A row that is already gone counts as deleted: nothing is left to strike out, so
-            // there is no undo offer and no failure message.
-            val result: Result<Transaction?> = try {
-                val existing = transactionRepository.getById(id)
-                if (existing == null || !transactionRepository.deleteById(id)) {
-                    Result.success(null)
-                } else {
-                    Result.success(existing)
+            withContext(NonCancellable) {
+                // A row that is already gone counts as deleted: nothing is left to strike out, so
+                // there is no undo offer and no failure message.
+                val result: Result<Transaction?> = try {
+                    val existing = transactionRepository.getById(id)
+                    if (existing == null || !transactionRepository.deleteById(id)) {
+                        Result.success(null)
+                    } else {
+                        Result.success(existing)
+                    }
+                } catch (_: RuntimeException) {
+                    // Including a CancellationException from a database that was shut down:
+                    // nothing was deleted, or the delete cannot be confirmed.
+                    Result.failure(IllegalStateException("delete failed"))
                 }
-            } catch (_: RuntimeException) {
-                // Only this coroutine's own cancellation goes on up. Anything else, including a
-                // CancellationException from a database that was shut down, is a failed delete:
-                // nothing was deleted, or the delete cannot be confirmed.
-                currentCoroutineContext().ensureActive()
-                Result.failure(IllegalStateException("delete failed"))
-            }
-            val stored = result.getOrNull()
-            when {
-                result.isFailure -> deleteFailed(token)
-                stored != null -> {
-                    notices.offerUndo(stored)
-                    updateIfCurrent(token) { it.copy(isSaving = false, outcome = SlipOutcome.Deleted(stored)) }
+                val stored = result.getOrNull()
+                when {
+                    result.isFailure -> deleteFailed(token)
+                    stored != null -> {
+                        notices.offerUndo(stored)
+                        updateIfCurrent(token) { it.copy(isSaving = false, outcome = SlipOutcome.Deleted(stored)) }
+                    }
+                    else -> updateIfCurrent(token) { it.copy(isSaving = false, outcome = SlipOutcome.EntryMissing) }
                 }
-                else -> updateIfCurrent(token) { it.copy(isSaving = false, outcome = SlipOutcome.EntryMissing) }
             }
         }
     }
@@ -471,6 +529,7 @@ class TransactionSheetViewModel @Inject constructor(
             isOpen = form.isOpen,
             isLoading = form.isLoading,
             editingId = form.editingId,
+            isDue = form.due != null,
             mode = form.mode,
             accounts = selectable,
             targetAccounts = selectable.filter { it.id != form.accountId },
@@ -482,6 +541,7 @@ class TransactionSheetViewModel @Inject constructor(
             targetAmountInput = form.targetAmountInput,
             dateEpochDay = form.dateEpochDay,
             note = form.note,
+            repeat = form.repeat,
             amountError = form.amountError,
             targetAmountError = form.targetAmountError,
             validationError = form.validationError,

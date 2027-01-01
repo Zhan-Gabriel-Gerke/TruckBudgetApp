@@ -10,6 +10,7 @@ import java.time.format.DateTimeParseException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 /** Monthly spending limits per expense category. */
 @Singleton
@@ -32,6 +33,39 @@ class BudgetRepository @Inject constructor(
             startEpochDay = month.atDay(1).toEpochDay(),
             endEpochDay = month.atEndOfMonth().toEpochDay(),
         )
+    }
+
+    /** Budgets of [yearMonth] (`YYYY-MM`) in every currency, in category order. */
+    fun observeBudgetsForMonth(yearMonth: String): Flow<List<MonthlyBudget>> {
+        parseYearMonth(yearMonth)
+        return budgetDao.observeForMonth(yearMonth).map { rows -> rows.map { it.toDomain() } }
+    }
+
+    /**
+     * Copies the budgets of the month before [yearMonth] in [currencyCode] into [yearMonth], in
+     * one database transaction. A budget is skipped when its category has been archived since,
+     * or when [yearMonth] already has a budget for that category and currency, so nothing the
+     * person already set is ever overwritten.
+     *
+     * @return How many budgets were copied.
+     * @throws IllegalArgumentException If [yearMonth] is not a valid `YYYY-MM` month or the
+     *   currency is not supported.
+     */
+    suspend fun copyFromPreviousMonth(yearMonth: String, currencyCode: String): Int {
+        val month = parseYearMonth(yearMonth)
+        require(CurrencyCodes.isValid(currencyCode)) { "Unsupported currency code: $currencyCode" }
+        val previous = month.minusMonths(1).toString()
+        return database.withTransaction {
+            var copied = 0
+            budgetDao.getForMonth(previous, currencyCode).forEach { source ->
+                val category = categoryDao.getById(source.categoryId) ?: return@forEach
+                if (category.isArchived || category.type != CategoryType.EXPENSE) return@forEach
+                if (budgetDao.getByKey(source.categoryId, yearMonth, currencyCode) != null) return@forEach
+                budgetDao.upsert(source.copy(id = 0, yearMonth = yearMonth))
+                copied++
+            }
+            copied
+        }
     }
 
     /**

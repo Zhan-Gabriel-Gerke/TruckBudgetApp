@@ -43,6 +43,7 @@ import com.truckbudget.app.ui.common.FieldNote
 import com.truckbudget.app.ui.common.Gap
 import com.truckbudget.app.ui.common.LedgerSlipSheet
 import com.truckbudget.app.ui.common.RuledTab
+import com.truckbudget.app.ui.common.RuledTabRow
 import com.truckbudget.app.ui.common.RuledTextField
 import com.truckbudget.app.ui.common.currentLocale
 import com.truckbudget.app.ui.common.moneyParseMessage
@@ -105,11 +106,7 @@ fun ColumnScope.BudgetSlip(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            RuledTabRow {
                 editor.categories.forEach { category ->
                     RuledTab(
                         selected = category.id == editor.categoryId,
@@ -149,7 +146,7 @@ fun ColumnScope.BudgetSlip(
         onValueChange = actions.onLimitChange,
         modifier = Modifier.fillMaxWidth().focusRequester(focus),
         textStyle = Ledger.type.slipAmount.copy(textAlign = TextAlign.End),
-        isError = limitMessage != null,
+        errorMessage = limitMessage,
         suffix = { Text(editor.currencyCode, style = Ledger.type.currency, modifier = Modifier.padding(start = 6.dp)) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { actions.onSave() }),

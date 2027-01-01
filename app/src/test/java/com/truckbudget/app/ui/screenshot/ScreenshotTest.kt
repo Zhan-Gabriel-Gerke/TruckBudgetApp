@@ -1,5 +1,10 @@
 package com.truckbudget.app.ui.screenshot
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertAny
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -16,9 +21,12 @@ import com.truckbudget.app.ui.budgets.BudgetSlipSave
 import com.truckbudget.app.ui.budgets.BudgetsActions
 import com.truckbudget.app.ui.budgets.BudgetsScreen
 import com.truckbudget.app.ui.budgets.BudgetsUiState
-import com.truckbudget.app.ui.budgets.SpendingChart
+import com.truckbudget.app.ui.ledger.LedgerFilterSlip
+import com.truckbudget.app.ui.ledger.LedgerFilterSlipShow
 import com.truckbudget.app.ui.ledger.LedgerScreen
 import com.truckbudget.app.ui.ledger.LedgerUiState
+import com.truckbudget.app.ui.ledger.RepeatingSlip
+import com.truckbudget.app.ui.ledger.RepeatingSlipDone
 import com.truckbudget.app.ui.navigation.TopLevelDestination
 import com.truckbudget.app.ui.security.AppLockError
 import com.truckbudget.app.ui.security.AppLockScreen
@@ -31,11 +39,27 @@ import com.truckbudget.app.ui.transaction.SlipActions
 import com.truckbudget.app.ui.transaction.TransactionSheetUiState
 import com.truckbudget.app.ui.transaction.TransactionSlip
 import com.truckbudget.app.ui.transaction.TransactionSlipSave
+import com.truckbudget.app.ui.common.RangePickerDialog
+import java.time.LocalDate
 import java.util.Locale
 import java.util.TimeZone
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import com.truckbudget.app.ui.spending.CategoryTransactionsScreen
+import com.truckbudget.app.ui.spending.SpendingActions
+import com.truckbudget.app.ui.spending.SpendingScreen
+import com.truckbudget.app.ui.spending.SpendingUiState
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -117,6 +141,60 @@ class ScreenshotTest {
     fun ledgerEmpty() = ledger(SyntheticFixtures.ledgerNoAccounts, "phone-ledger-empty.png")
 
     @Test
+    fun ledgerSearch() = ledger(SyntheticFixtures.ledgerSearch, "phone-ledger-search.png")
+
+    @Test
+    fun ledgerSearchFontScale130() =
+        ledger(SyntheticFixtures.ledgerSearch, "phone-ledger-search-font130.png", ThemeMode.DARK, fontScale = 1.3f)
+
+    @Test
+    fun ledgerSearchEmpty() = ledger(SyntheticFixtures.ledgerSearchEmpty, "phone-ledger-search-empty.png")
+
+    @Test
+    fun ledgerDue() = ledger(SyntheticFixtures.ledgerDue, "phone-ledger-due.png")
+
+    @Test
+    fun ledgerDueFontScale130() =
+        ledger(SyntheticFixtures.ledgerDue, "phone-ledger-due-font130.png", ThemeMode.DARK, fontScale = 1.3f)
+
+    @Test
+    fun ledgerRepeating() {
+        val state = SyntheticFixtures.ledgerDue
+        composeRule.setContent {
+            PhoneFrame(
+                selected = TopLevelDestination.LEDGER,
+                overlay = {
+                    SlipOverlay(footer = { RepeatingSlipDone(onDone = {}) }) {
+                        RepeatingSlip(state.repeating, state.currentYear, onStop = {})
+                    }
+                },
+            ) {
+                LedgerScreen(state, null, {}, {}, {}, {}, rememberSnackbarHost())
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile("phone-ledger-repeating.png"))
+    }
+
+    @Test
+    fun ledgerFilters() {
+        val state = SyntheticFixtures.ledgerSearch
+        val search = state.search!!
+        composeRule.setContent {
+            PhoneFrame(
+                selected = TopLevelDestination.LEDGER,
+                overlay = {
+                    SlipOverlay(footer = { LedgerFilterSlipShow(search.resultCount, onShow = {}) }) {
+                        LedgerFilterSlip(search, onChange = {})
+                    }
+                },
+            ) {
+                LedgerScreen(state, null, {}, {}, {}, {}, rememberSnackbarHost())
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile("phone-ledger-filters.png"))
+    }
+
+    @Test
     fun accounts() {
         composeRule.setContent {
             PhoneFrame(TopLevelDestination.ACCOUNTS) {
@@ -134,7 +212,13 @@ class ScreenshotTest {
     fun sheetExpense() = sheet(SyntheticFixtures.sheetExpense, "phone-sheet-expense.png")
 
     @Test
+    fun sheetRepeating() = sheet(SyntheticFixtures.sheetRepeat, "phone-sheet-repeat.png")
+
+    @Test
     fun sheetTransferBetweenCurrencies() = sheet(SyntheticFixtures.sheetTransferFx, "phone-sheet-transfer-fx.png")
+
+    @Test
+    fun sheetDue() = sheet(SyntheticFixtures.sheetDue, "phone-sheet-due.png")
 
     @Test
     fun sheetInvalidAmount() = sheet(SyntheticFixtures.sheetError, "phone-sheet-error.png")
@@ -275,14 +359,161 @@ class ScreenshotTest {
     @Test
     fun appLockUnavailable() = appLock(AppLockError.UNAVAILABLE, "phone-app-lock-unavailable.png")
 
-    /** The December chart on its own: nine categories, one over budget, the last four shared. */
     @Test
-    fun budgetsChart() {
+    fun budgetsCopyOffer() = budgets(SyntheticFixtures.budgetsCopyOffer, "phone-budgets-copy-offer.png")
+
+    private fun spending(
+        state: SpendingUiState,
+        file: String,
+        themeMode: ThemeMode = ThemeMode.LIGHT,
+        fontScale: Float = 1f,
+    ) {
         composeRule.setContent {
-            PhoneFrame(TopLevelDestination.BUDGETS) {
-                SpendingChart(SyntheticFixtures.budgets.page.spending, "EUR", "December 2026")
+            PhoneFrame(TopLevelDestination.SPENDING, themeMode, fontScale) {
+                SpendingScreen(state = state, actions = SpendingActions())
             }
         }
-        composeRule.onRoot().captureRoboImage(reviewFile("phone-budgets-chart.png"))
+        composeRule.onRoot().captureRoboImage(reviewFile(file))
+    }
+
+    @Test
+    fun spendingMonthLight() = spending(SyntheticFixtures.spendingMonth, "phone-spending-month-light.png")
+
+    @Test
+    fun spendingMonthDark() = spending(SyntheticFixtures.spendingMonth, "phone-spending-month-dark.png", ThemeMode.DARK)
+
+    @Test
+    fun spendingMonthFontScale130() =
+        spending(SyntheticFixtures.spendingMonth, "phone-spending-month-font130.png", fontScale = 1.3f)
+
+    @Test
+    fun spendingWeek() = spending(SyntheticFixtures.spendingWeek, "phone-spending-week.png")
+
+    @Test
+    fun spendingYear() = spending(SyntheticFixtures.spendingYear, "phone-spending-year.png")
+
+    @Test
+    fun spendingLargeNumbers() = spending(SyntheticFixtures.spendingLarge, "phone-spending-large.png")
+
+    @Test
+    fun spendingEmpty() = spending(SyntheticFixtures.spendingEmpty, "phone-spending-empty.png")
+
+    @Test
+    fun spendingError() = spending(SyntheticFixtures.spendingError, "phone-spending-error.png")
+
+    @Test
+    fun categoryTransactions() {
+        composeRule.setContent {
+            PhoneFrame(TopLevelDestination.SPENDING) {
+                CategoryTransactionsScreen(
+                    state = SyntheticFixtures.categoryTransactions,
+                    onBack = {},
+                    onEntryClick = {},
+                    snackbarHostState = rememberSnackbarHost(),
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile("phone-spending-category.png"))
+    }
+
+    /**
+     * Five destinations on the narrowest common phone at 130 % text: every label must stay on
+     * one line and whole. Rendered for review and asserted below.
+     */
+    @Test
+    @Config(qualifiers = NARROW_PHONE)
+    fun navigationBar_fiveItems_fitAt360dp_andFontScale130() {
+        composeRule.setContent {
+            PhoneFrame(TopLevelDestination.SPENDING, fontScale = 1.3f) {
+                SpendingScreen(state = SyntheticFixtures.spendingMonth, actions = SpendingActions())
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile("phone360-nav-font130.png"))
+        assertNavigationLabelsAreWhole()
+    }
+
+    private fun assertNavigationLabelsAreWhole() {
+        listOf("Ledger", "Accounts", "Budgets", "Spending", "Settings").forEach { label ->
+            val layout = textLayout(hasText(label) and hasAnyAncestor(isSelectable()))
+            assertEquals("$label must stay on one line", 1, layout.lineCount)
+            assertFalse("$label must not be cut off", layout.hasVisualOverflow)
+        }
+    }
+
+    private fun textLayout(matcher: SemanticsMatcher): TextLayoutResult {
+        val node = composeRule.onNode(matcher, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return layouts.single()
+    }
+
+    /** At Android's largest text on the narrowest phone, nothing the page is about may be cut. */
+    private fun assertMonthIsWhole() {
+        val layout = textLayout(hasText("November 2026"))
+        assertEquals("The month must stay on one line", 1, layout.lineCount)
+        // Centred text reports its whole line as its width, so the glyphs are measured instead.
+        val textWidth = layout.getLineRight(0) - layout.getLineLeft(0)
+        assertTrue("The month must not be cut off", textWidth <= layout.size.width + 1 && !layout.didOverflowHeight)
+        composeRule.onNode(hasText("This month")).assertIsDisplayed()
+        assertNavigationLabelsAreWhole()
+    }
+
+    @Test
+    @Config(qualifiers = NARROW_PHONE)
+    fun spendingFontScale200() {
+        spending(SyntheticFixtures.spendingPastMonth, "phone360-spending-font200.png", fontScale = 2f)
+        assertMonthIsWhole()
+    }
+
+    @Test
+    @Config(qualifiers = NARROW_PHONE)
+    fun budgetsFontScale200() {
+        budgets(SyntheticFixtures.budgetsPastMonth, "phone360-budgets-font200.png", fontScale = 2f)
+        assertMonthIsWhole()
+    }
+
+    @Test
+    @Config(qualifiers = NARROW_PHONE)
+    fun ledgerDueFontScale200() = ledger(SyntheticFixtures.ledgerDue, "phone360-ledger-due-font200.png", fontScale = 2f)
+
+    @Test
+    @Config(qualifiers = NARROW_PHONE)
+    fun ledgerSearchFontScale200() =
+        ledger(SyntheticFixtures.ledgerSearch, "phone360-ledger-search-font200.png", fontScale = 2f)
+
+    @Test
+    fun spendingPastMonth() = spending(SyntheticFixtures.spendingPastMonth, "phone-spending-past-month.png")
+
+    private fun dialog(file: String, themeMode: ThemeMode = ThemeMode.LIGHT, content: @Composable () -> Unit) {
+        composeRule.setContent { BudgetTrackerTheme(themeMode = themeMode, reduceMotion = true, content = content) }
+        if (file.contains("export")) {
+            composeRule.onNode(hasContentDescription("Export this period as CSV")).performClick()
+        } else if (file.contains("stop")) {
+            composeRule.onNode(hasContentDescription("Stop repeating Utility bills", substring = true)).performClick()
+        }
+        composeRule.onNode(isDialog()).captureRoboImage(reviewFile(file))
+    }
+
+    @Test
+    fun exportDialog() = dialog("phone-dialog-export.png") {
+        SpendingScreen(SyntheticFixtures.spendingMonth, SpendingActions())
+    }
+
+    @Test
+    fun stopRepeatingDialog() = dialog("phone-dialog-stop.png") {
+        val state = SyntheticFixtures.ledgerDue
+        Column { RepeatingSlip(state.repeating, state.currentYear, onStop = {}) }
+    }
+
+    @Test
+    fun rangePickerLight() = dialog("phone-dialog-range-light.png") { RangePicker() }
+
+    @Test
+    fun rangePickerDark() = dialog("phone-dialog-range-dark.png", ThemeMode.DARK) { RangePicker() }
+
+    @Composable
+    private fun RangePicker() {
+        val first = LocalDate.of(2026, 12, 7).toEpochDay()
+        RangePickerDialog(first, first + 9, onConfirm = { _, _ -> }, onDismiss = {})
     }
 }

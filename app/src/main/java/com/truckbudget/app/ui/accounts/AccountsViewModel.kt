@@ -1,5 +1,6 @@
 package com.truckbudget.app.ui.accounts
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.truckbudget.app.data.repo.AccountRepository
@@ -106,6 +107,7 @@ private data class AccountsLocal(
  */
 @HiltViewModel
 class AccountsViewModel @Inject constructor(
+    private val savedStateHandle: SavedStateHandle,
     private val accountRepository: AccountRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
@@ -146,6 +148,16 @@ class AccountsViewModel @Inject constructor(
     )
 
     fun toggleArchived() = local.update { it.copy(showArchived = !it.showArchived) }
+
+    /**
+     * Opens the blank form once for this visit to the page. The screen cannot remember that it has:
+     * it is composed anew after every unlock, when the form may hold a draft or be long done.
+     */
+    fun startCreateOnArrival() {
+        if (savedStateHandle.get<Boolean>(OPENED_ON_ARRIVAL) == true) return
+        savedStateHandle[OPENED_ON_ARRIVAL] = true
+        startCreate()
+    }
 
     /** Opens a blank form with the default currency from the settings preselected. */
     fun startCreate() {
@@ -315,6 +327,7 @@ class AccountsViewModel @Inject constructor(
     }
 
     private companion object {
+        const val OPENED_ON_ARRIVAL = "editor_opened_on_arrival"
         const val FALLBACK_CURRENCY = "USD"
     }
 }

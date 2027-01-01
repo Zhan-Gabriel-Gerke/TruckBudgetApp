@@ -4,7 +4,6 @@ import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Upsert
 import com.truckbudget.app.data.db.entity.BudgetWithSpent
-import com.truckbudget.app.data.db.entity.CategorySpent
 import com.truckbudget.app.data.db.entity.MonthlyBudgetEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -55,29 +54,15 @@ interface MonthlyBudgetDao {
     )
     fun observeForMonth(yearMonth: String): Flow<List<MonthlyBudgetEntity>>
 
-    /**
-     * Spent amount per expense category for accounts in [currencyCode] with an accounting date
-     * between [startEpochDay] and [endEpochDay], both inclusive. Categories with no expense in
-     * the range are absent.
-     */
+    /** Budgets of one month (`YYYY-MM`) in one currency, in category order. */
     @Query(
         """
-        SELECT t.category_id AS category_id, SUM(t.amount_minor) AS spent_minor
-        FROM transactions t
-        INNER JOIN accounts a ON a.id = t.account_id
-        WHERE t.type = 'EXPENSE'
-          AND t.category_id IS NOT NULL
-          AND a.currency_code = :currencyCode
-          AND t.date_epoch_day BETWEEN :startEpochDay AND :endEpochDay
-        GROUP BY t.category_id
-        ORDER BY t.category_id ASC
+        SELECT * FROM monthly_budgets
+        WHERE year_month = :yearMonth AND currency_code = :currencyCode
+        ORDER BY category_id ASC
         """,
     )
-    fun observeSpentByCategory(
-        currencyCode: String,
-        startEpochDay: Long,
-        endEpochDay: Long,
-    ): Flow<List<CategorySpent>>
+    suspend fun getForMonth(yearMonth: String, currencyCode: String): List<MonthlyBudgetEntity>
 
     /**
      * Budgets of [yearMonth], each with what was spent against it: `EXPENSE` transactions in the

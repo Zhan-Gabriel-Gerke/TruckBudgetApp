@@ -13,12 +13,14 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.truckbudget.app.R
+import java.time.YearMonth
 import kotlinx.coroutines.launch
 
 /** The budgets destination: wires [BudgetsViewModel] to the stateless page and the slip. */
 @Composable
 fun BudgetsRoute(
     onOpenFirstAccount: () -> Unit,
+    onOpenSpending: (YearMonth, String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: BudgetsViewModel = hiltViewModel(),
 ) {
@@ -52,6 +54,7 @@ fun BudgetsRoute(
                 BudgetsMessage.DeleteFailed -> R.string.budget_delete_failed
                 BudgetsMessage.RestoreFailed -> R.string.budget_restore_failed
                 BudgetsMessage.BudgetGone -> R.string.budget_gone
+                BudgetsMessage.CopyFailed -> R.string.budgets_copy_failed
             },
         )
         // Its own scope: consuming the message restarts this effect.
@@ -60,7 +63,7 @@ fun BudgetsRoute(
 
     BudgetsScreen(
         state = state,
-        actions = remember(viewModel, onOpenFirstAccount) {
+        actions = remember(viewModel, onOpenFirstAccount, onOpenSpending) {
             BudgetsActions(
                 onPreviousMonth = viewModel::previousMonth,
                 onNextMonth = viewModel::nextMonth,
@@ -69,6 +72,8 @@ fun BudgetsRoute(
                 onAddBudget = viewModel::startCreate,
                 onEditBudget = viewModel::startEdit,
                 onOpenFirstAccount = onOpenFirstAccount,
+                onCopyPreviousMonth = viewModel::copyPreviousMonth,
+                onOpenSpending = onOpenSpending,
             )
         },
         snackbarHostState = snackbarHostState,

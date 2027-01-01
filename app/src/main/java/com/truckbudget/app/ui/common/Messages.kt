@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.truckbudget.app.R
 import com.truckbudget.app.domain.model.AccountType
+import com.truckbudget.app.domain.model.RepeatFrequency
 import com.truckbudget.app.domain.service.CurrencyScale
 import com.truckbudget.app.domain.service.MoneyParseError
 import com.truckbudget.app.domain.service.ValidationReason
@@ -29,6 +30,23 @@ val ValidationReason.messageRes: Int
         ValidationReason.TARGET_AMOUNT_CURRENCY_MISMATCH ->
             R.string.validation_target_amount_currency_mismatch
         ValidationReason.MISSING_TARGET_AMOUNT -> R.string.validation_missing_target_amount
+    }
+
+@get:StringRes
+val RepeatFrequency.labelRes: Int
+    get() = when (this) {
+        RepeatFrequency.WEEKLY -> R.string.repeat_weekly
+        RepeatFrequency.MONTHLY -> R.string.repeat_monthly
+    }
+
+/** Why a due entry could not be written in, and what can be done: it has no fields to correct. */
+val ValidationReason?.writeInFailedRes: Int
+    get() = when (this) {
+        ValidationReason.ACCOUNT_ARCHIVED,
+        ValidationReason.TARGET_ACCOUNT_ARCHIVED,
+        -> R.string.repeat_write_in_failed_account_archived
+        ValidationReason.CATEGORY_ARCHIVED -> R.string.repeat_write_in_failed_category_archived
+        else -> R.string.repeat_write_in_failed
     }
 
 /** Why an undone deletion could not be written back, for the ledger's snackbar. */

@@ -12,9 +12,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -23,7 +28,6 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -32,6 +36,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -47,19 +52,34 @@ import com.truckbudget.app.ui.accounts.AccountsRoute as AccountsDestination
 import com.truckbudget.app.ui.budgets.BudgetsRoute as BudgetsDestination
 import com.truckbudget.app.ui.ledger.LedgerRoute as LedgerDestination
 import com.truckbudget.app.ui.settings.SettingsRoute as SettingsDestination
+import com.truckbudget.app.ui.spending.CategoryTransactionsRoute as CategoryTransactionsDestination
+import com.truckbudget.app.ui.spending.SpendingRoute as SpendingDestination
+import com.truckbudget.app.domain.model.DatePeriod
+import java.time.YearMonth
 import com.truckbudget.app.ui.theme.Ledger
 import kotlin.reflect.KClass
 
-/** The four top-level destinations. Each label is defined once and used everywhere. */
+/**
+ * The five top-level destinations. Each label is defined once and used everywhere. A page
+ * reached from a tab ([childRouteClasses]) keeps that tab lit.
+ */
 internal enum class TopLevelDestination(
     val labelRes: Int,
     val icon: ImageVector,
     val route: Any,
     val routeClass: KClass<*>,
+    val childRouteClasses: List<KClass<*>> = emptyList(),
 ) {
     LEDGER(R.string.destination_ledger, Icons.AutoMirrored.Outlined.ReceiptLong, LedgerRoute, LedgerRoute::class),
     ACCOUNTS(R.string.destination_accounts, Icons.Outlined.AccountBalanceWallet, AccountsRoute(), AccountsRoute::class),
     BUDGETS(R.string.destination_budgets, Icons.Outlined.PieChart, BudgetsRoute, BudgetsRoute::class),
+    SPENDING(
+        R.string.destination_spending,
+        Icons.Outlined.BarChart,
+        SpendingRoute(),
+        SpendingRoute::class,
+        childRouteClasses = listOf(CategoryTransactionsRoute::class),
+    ),
     SETTINGS(R.string.destination_settings, Icons.Outlined.Settings, SettingsRoute, SettingsRoute::class),
 }
 
@@ -79,7 +99,7 @@ private val RailFromWidth = 600.dp
 
 /**
  * App shell: a Material navigation bar on compact width (a rail from medium width up) and the
- * host for the four top-level destinations. Edge to edge: the bar and rail take the system bar
+ * host for the five top-level destinations. Edge to edge: the bar and rail take the system bar
  * insets, each page's top app bar takes the status bar. System back pops to the ledger, then
  * leaves the app.
  */
@@ -107,7 +127,8 @@ fun AppNavHost(
             }
         },
     ) { innerPadding ->
-        Row(Modifier.fillMaxSize().padding(innerPadding)) {
+        // Consumed, so a page that pads for the keyboard does not add the bar's height again.
+        Row(Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)) {
             if (useRail) {
                 NavigationRail(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -118,7 +139,7 @@ fun AppNavHost(
                             selected = currentDestination.isOn(destination),
                             onClick = { navController.navigateToTopLevel(destination) },
                             icon = { Icon(destination.icon, contentDescription = null) },
-                            label = { Text(stringResource(destination.labelRes), maxLines = 1) },
+                            label = { NavLabel(stringResource(destination.labelRes)) },
                             colors = NavigationRailItemDefaults.colors(
                                 indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
                             ),
@@ -154,7 +175,22 @@ fun AppNavHost(
                                 launchSingleTop = true
                             }
                         },
+                        onOpenSpending = navController::openSpendingFor,
                     )
+                }
+                composable<SpendingRoute> {
+                    SpendingDestination(
+                        onOpenCategory = navController::openCategoryTransactions,
+                        onOpenFirstAccount = {
+                            navController.navigate(AccountsRoute(openEditor = true)) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                            }
+                        },
+                    )
+                }
+                composable<CategoryTransactionsRoute> {
+                    CategoryTransactionsDestination(onBack = navController::closeCategoryTransactions)
                 }
                 composable<SettingsRoute> {
                     SettingsDestination()
@@ -181,7 +217,7 @@ internal fun AppNavigationBar(
                 selected = isSelected(destination),
                 onClick = { onSelect(destination) },
                 icon = { Icon(destination.icon, contentDescription = null) },
-                label = { Text(stringResource(destination.labelRes), maxLines = 1) },
+                label = { NavLabel(stringResource(destination.labelRes)) },
                 colors = NavigationBarItemDefaults.colors(
                     indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
                     selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -192,13 +228,78 @@ internal fun AppNavigationBar(
     }
 }
 
-private fun NavDestination?.isOn(destination: TopLevelDestination): Boolean =
-    this?.hierarchy?.any { it.hasRoute(destination.routeClass) } == true
+/**
+ * A destination label on one line. Five labels share a 360dp bar; at a large font scale the
+ * longest ones ("Accounts", "Spending") would be cut, so the label shrinks to fit instead, as
+ * figures do, and never grows past the theme's label size. It keeps the item's label style and
+ * its selected or unselected colour.
+ */
+@Composable
+private fun NavLabel(text: String) {
+    val style = LocalTextStyle.current
+    BasicText(
+        text = text,
+        style = style.merge(color = LocalContentColor.current),
+        maxLines = 1,
+        autoSize = TextAutoSize.StepBased(
+            // In dp, so that the smallest size does not grow with the font scale.
+            minFontSize = with(LocalDensity.current) { 9.dp.toSp() },
+            maxFontSize = style.fontSize,
+            stepSize = 0.25.sp,
+        ),
+    )
+}
 
-private fun NavHostController.navigateToTopLevel(destination: TopLevelDestination) {
+internal fun NavDestination?.isOn(destination: TopLevelDestination): Boolean =
+    this?.hierarchy?.any { node ->
+        node.hasRoute(destination.routeClass) || destination.childRouteClasses.any { node.hasRoute(it) }
+    } == true
+
+internal fun NavHostController.navigateToTopLevel(destination: TopLevelDestination) {
+    // Reselecting a tab from a page inside it goes back to the tab's own page.
+    val current = currentDestination
+    if (current.isOn(destination) && current?.hasRoute(destination.routeClass) == false) {
+        // Back to the tab's own page however deep (or doubled) the pages above it are.
+        popBackStack(destination.routeClass, inclusive = false)
+        return
+    }
     navigate(destination.route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
         restoreState = true
     }
+}
+
+/**
+ * Opens the Spending tab on [month] in [currencyCode] (the hand-off from Budgets). The tab's
+ * saved page is cleared first: otherwise a later tap on the tab would restore its old period
+ * and currency, because navigation keeps the first saved state of a tab until it is restored.
+ */
+internal fun NavHostController.openSpendingFor(month: YearMonth, currencyCode: String) {
+    clearBackStack<SpendingRoute>()
+    navigate(SpendingRoute(month = month.toString(), currencyCode = currencyCode)) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+    }
+}
+
+/** Opens the entries behind one category of the spending page, inside the Spending tab. */
+internal fun NavHostController.openCategoryTransactions(categoryId: Long, currencyCode: String, period: DatePeriod) {
+    navigate(
+        CategoryTransactionsRoute(
+            categoryId = categoryId,
+            currencyCode = currencyCode,
+            periodKind = period.kind.name,
+            startEpochDay = period.startEpochDay,
+            endEpochDay = period.endEpochDay,
+        ),
+    ) {
+        // A quick double tap opens the page once.
+        launchSingleTop = true
+    }
+}
+
+/** Back from the entries of a category. A second quick tap finds no such page and does nothing. */
+internal fun NavHostController.closeCategoryTransactions() {
+    popBackStack<CategoryTransactionsRoute>(inclusive = true)
 }

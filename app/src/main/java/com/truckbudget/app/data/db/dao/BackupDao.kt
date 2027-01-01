@@ -7,6 +7,7 @@ import androidx.room.Query
 import com.truckbudget.app.data.db.entity.AccountEntity
 import com.truckbudget.app.data.db.entity.CategoryEntity
 import com.truckbudget.app.data.db.entity.MonthlyBudgetEntity
+import com.truckbudget.app.data.db.entity.RecurringRuleEntity
 import com.truckbudget.app.data.db.entity.TransactionEntity
 
 /**
@@ -28,6 +29,12 @@ interface BackupDao {
 
     @Query("SELECT * FROM monthly_budgets ORDER BY id ASC")
     suspend fun allMonthlyBudgets(): List<MonthlyBudgetEntity>
+
+    @Query("SELECT * FROM recurring_rules ORDER BY id ASC")
+    suspend fun allRecurringRules(): List<RecurringRuleEntity>
+
+    @Query("DELETE FROM recurring_rules")
+    suspend fun deleteAllRecurringRules()
 
     @Query("DELETE FROM transactions")
     suspend fun deleteAllTransactions()
@@ -52,4 +59,7 @@ interface BackupDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertMonthlyBudgets(budgets: List<MonthlyBudgetEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertRecurringRules(rules: List<RecurringRuleEntity>)
 }

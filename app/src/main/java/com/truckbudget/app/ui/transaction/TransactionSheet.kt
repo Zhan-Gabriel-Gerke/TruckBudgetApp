@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.truckbudget.app.R
+import com.truckbudget.app.domain.model.RepeatFrequency
 import com.truckbudget.app.ui.common.CategoryIcons
 import com.truckbudget.app.ui.common.ColumnHead
 import com.truckbudget.app.ui.common.DoubleRule
@@ -61,8 +62,11 @@ import com.truckbudget.app.ui.common.currentLocale
 import com.truckbudget.app.ui.common.LedgerSlipSheet
 import com.truckbudget.app.ui.common.rememberSlipState
 import com.truckbudget.app.ui.common.RuledTab
+import com.truckbudget.app.ui.common.RuledTabRow
+import com.truckbudget.app.ui.common.labelRes
 import com.truckbudget.app.ui.common.messageRes
 import com.truckbudget.app.ui.common.moneyParseMessage
+import com.truckbudget.app.ui.ledger.dayLabel
 import com.truckbudget.app.ui.theme.Ledger
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -79,6 +83,7 @@ data class SlipActions(
     val onCategoryChange: (Long) -> Unit = {},
     val onDateChange: (Long) -> Unit = {},
     val onNoteChange: (String) -> Unit = {},
+    val onRepeatChange: (RepeatFrequency?) -> Unit = {},
     val onSave: () -> Unit = {},
     val onDelete: () -> Unit = {},
 )
@@ -115,7 +120,13 @@ fun ColumnScope.TransactionSlip(
     fun errorFor(field: SlipField) = fieldError?.takeIf { it.field == field }
 
     Text(
-        text = stringResource(if (state.isEditing) R.string.slip_title_edit else R.string.slip_title_new),
+        text = stringResource(
+            when {
+                state.isEditing -> R.string.slip_title_edit
+                state.isDue -> R.string.slip_title_due
+                else -> R.string.slip_title_new
+            },
+        ),
         style = MaterialTheme.typography.titleLarge,
         modifier = Modifier.padding(top = 4.dp, bottom = 10.dp).semantics { heading() },
     )
@@ -124,6 +135,9 @@ fun ColumnScope.TransactionSlip(
 
     if (state.isLoading) return
 
+    if (state.isDue) {
+        FieldNote(stringResource(R.string.slip_due_help), isError = false, Modifier.padding(bottom = 16.dp))
+    }
     ModeSelector(state.mode, actions.onModeChange)
     Gap(20.dp)
 
@@ -145,7 +159,7 @@ fun ColumnScope.TransactionSlip(
         textStyle = Ledger.type.slipAmount,
         modifier = Modifier.focusRequester(amountFocus),
     )
-    if (autoFocusAmount && !state.isEditing) {
+    if (autoFocusAmount && !state.isEditing && !state.isDue) {
         LaunchedEffect(Unit) { amountFocus.requestFocus() }
     }
     Gap(16.dp)
@@ -160,7 +174,7 @@ fun ColumnScope.TransactionSlip(
             },
         ),
     )
-    TabRow {
+    RuledTabRow {
         state.accounts.forEach { account ->
             RuledTab(
                 selected = account.id == state.accountId,
@@ -181,7 +195,7 @@ fun ColumnScope.TransactionSlip(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            TabRow {
+            RuledTabRow {
                 state.targetAccounts.forEach { account ->
                     RuledTab(
                         selected = account.id == state.targetAccountId,
@@ -218,7 +232,7 @@ fun ColumnScope.TransactionSlip(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TabRow {
+        RuledTabRow {
             state.categories.forEach { category ->
                 RuledTab(
                     selected = category.id == state.categoryId,
@@ -235,6 +249,11 @@ fun ColumnScope.TransactionSlip(
     SlipLabel(stringResource(R.string.slip_date))
     DateField(state.dateEpochDay, actions.onDateChange)
     Gap(12.dp)
+
+    if (!state.isEditing && !state.isDue) {
+        RepeatField(state, actions.onRepeatChange)
+        Gap(12.dp)
+    }
 
     RuledTextField(
         value = state.note,
@@ -280,7 +299,15 @@ fun TransactionSlipSave(state: TransactionSheetUiState, onSave: () -> Unit) {
         shape = MaterialTheme.shapes.small,
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
     ) {
-        Text(stringResource(if (state.isEditing) R.string.slip_save_edit else R.string.slip_save_new))
+        Text(
+            stringResource(
+                when {
+                    state.isEditing -> R.string.slip_save_edit
+                    state.isDue -> R.string.repeat_write_in
+                    else -> R.string.slip_save_new
+                },
+            ),
+        )
     }
 }
 
@@ -315,19 +342,28 @@ private fun ModeSelector(mode: EntryMode, onModeChange: (EntryMode) -> Unit) {
     }
 }
 
+/** Once, or every week or month from the entry's date on, with the next date written out. */
+@Composable
+private fun RepeatField(state: TransactionSheetUiState, onRepeatChange: (RepeatFrequency?) -> Unit) {
+    SlipLabel(stringResource(R.string.slip_repeat))
+    RuledTabRow {
+        (listOf(null) + RepeatFrequency.entries).forEach { frequency ->
+            RuledTab(
+                selected = state.repeat == frequency,
+                onClick = { onRepeatChange(frequency) },
+                label = stringResource(frequency?.labelRes ?: R.string.repeat_once),
+            )
+        }
+    }
+    val nextDue = state.nextDueEpochDay ?: return
+    val locale = currentLocale()
+    val year = LocalDate.ofEpochDay(state.dateEpochDay).year
+    FieldNote(stringResource(R.string.slip_repeat_help, dayLabel(nextDue, year, locale)), isError = false)
+}
+
 @Composable
 private fun SlipLabel(text: String) {
     ColumnHead(text = text, modifier = Modifier.padding(bottom = 6.dp), maxLines = 2)
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TabRow(content: @Composable () -> Unit) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) { content() }
 }
 
 @Composable
@@ -348,7 +384,7 @@ private fun AmountField(
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
         textStyle = textStyle.copy(textAlign = TextAlign.End),
-        isError = error != null,
+        errorMessage = error,
         suffix = currencyCode?.let { code ->
             { Text(code, style = Ledger.type.currency, modifier = Modifier.padding(start = 6.dp)) }
         },

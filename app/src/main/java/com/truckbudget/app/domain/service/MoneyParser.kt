@@ -89,6 +89,20 @@ object MoneyParser {
     }
 
     /**
+     * Reads [input] as an amount that belongs to no currency yet, such as a search bound: the
+     * same plain numbers [parseMinor] accepts, with at most two decimals and never below zero.
+     *
+     * @return The amount in whole currency units, or `null` when [input] is not such a number.
+     */
+    fun parseBound(input: String): BigDecimal? {
+        val match = PLAIN_NUMBER.matchEntire(input.trim()) ?: return null
+        val (sign, integerDigits, fractionDigits) = match.destructured
+        if (integerDigits.isEmpty() && fractionDigits.isEmpty()) return null
+        if (sign == "-" || fractionDigits.length > MAX_FRACTION_DIGITS) return null
+        return BigDecimal("${integerDigits.ifEmpty { "0" }}.${fractionDigits.ifEmpty { "0" }}")
+    }
+
+    /**
      * Formats [minor] minor units of [currencyCode] with the same scale [parseMinor] uses,
      * grouped for the default locale. The result is the number only, without a currency symbol,
      * so the caller places the code or symbol itself.

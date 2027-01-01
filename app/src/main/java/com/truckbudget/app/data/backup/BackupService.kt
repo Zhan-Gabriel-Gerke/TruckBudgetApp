@@ -8,6 +8,7 @@ import com.truckbudget.app.data.db.AppDatabase
 import com.truckbudget.app.data.db.entity.AccountEntity
 import com.truckbudget.app.data.db.entity.CategoryEntity
 import com.truckbudget.app.data.db.entity.MonthlyBudgetEntity
+import com.truckbudget.app.data.db.entity.RecurringRuleEntity
 import com.truckbudget.app.data.db.entity.TransactionEntity
 import com.truckbudget.app.di.IoDispatcher
 import java.io.ByteArrayOutputStream
@@ -25,6 +26,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -59,6 +61,7 @@ class BackupService @Inject constructor(
                 categories = backupDao.allCategories(),
                 transactions = backupDao.allTransactions(),
                 monthlyBudgets = backupDao.allMonthlyBudgets(),
+                recurringRules = backupDao.allRecurringRules(),
             )
         }
         val file = BackupFileDto(
@@ -68,6 +71,7 @@ class BackupService @Inject constructor(
             categories = snapshot.categories.map { it.toDto() },
             transactions = snapshot.transactions.map { it.toDto() },
             monthlyBudgets = snapshot.monthlyBudgets.map { it.toDto() },
+            recurringRules = snapshot.recurringRules.map { it.toDto() },
         )
         out.write(BackupFormat.json.encodeToString(BackupFileDto.serializer(), file).toByteArray())
         out.flush()
@@ -115,12 +119,7 @@ class BackupService @Inject constructor(
      */
     suspend fun export(contentResolver: ContentResolver, uri: Uri): BackupCounts =
         withContext(ioDispatcher) {
-            val out = try {
-                contentResolver.openOutputStream(uri, "wt")
-            } catch (error: SecurityException) {
-                throw IOException("No write access to $uri", error)
-            } ?: throw FileNotFoundException("Cannot open $uri for writing")
-            out.use { export(it) }
+            contentResolver.openDocumentForWriting(uri).use { export(it) }
         }
 
     /** [import] from the document at [uri]; failing to open it gives [ImportResult.ReadFailed]. */
@@ -141,7 +140,8 @@ class BackupService @Inject constructor(
 
     private suspend fun replaceAll(snapshot: BackupSnapshot) {
         database.withTransaction {
-            // Children first: transactions restrict deleting accounts and categories.
+            // Children first: entries and rules restrict deleting accounts and categories.
+            backupDao.deleteAllRecurringRules()
             backupDao.deleteAllTransactions()
             backupDao.deleteAllMonthlyBudgets()
             backupDao.deleteAllAccounts()
@@ -151,6 +151,7 @@ class BackupService @Inject constructor(
             backupDao.insertAccounts(snapshot.accounts)
             backupDao.insertTransactions(snapshot.transactions)
             backupDao.insertMonthlyBudgets(snapshot.monthlyBudgets)
+            backupDao.insertRecurringRules(snapshot.recurringRules)
         }
     }
 
@@ -180,10 +181,16 @@ class BackupService @Inject constructor(
                 ?: return Decoded.Failed(
                     ImportResult.Malformed("Missing or non-integer ${BackupFormat.SCHEMA_VERSION_KEY}"),
                 )
-            if (version != BackupFormat.SCHEMA_VERSION.toLong()) {
+            if (version !in BackupFormat.OLDEST_SCHEMA_VERSION..BackupFormat.SCHEMA_VERSION) {
                 return Decoded.Failed(ImportResult.UnsupportedVersion(version))
             }
-            Decoded.File(BackupFormat.json.decodeFromJsonElement(BackupFileDto.serializer(), root))
+            // A version 1 file has no repeating entries, whatever it may say under their key.
+            val current = if (version == 1L) {
+                JsonObject(root + (RECURRING_RULES_KEY to JsonArray(emptyList())))
+            } else {
+                root
+            }
+            Decoded.File(BackupFormat.json.decodeFromJsonElement(BackupFileDto.serializer(), current))
         } catch (error: SerializationException) {
             Decoded.Failed(ImportResult.Malformed(error.message ?: error.toString()))
         } catch (error: IllegalArgumentException) {
@@ -215,6 +222,17 @@ class BackupService @Inject constructor(
     }
 }
 
+/**
+ * Opens the document at [uri], picked with the Storage Access Framework, emptied for writing.
+ *
+ * @throws IOException If it cannot be opened.
+ */
+internal fun ContentResolver.openDocumentForWriting(uri: Uri): OutputStream = try {
+    openOutputStream(uri, "wt")
+} catch (error: SecurityException) {
+    throw IOException("No write access to $uri", error)
+} ?: throw FileNotFoundException("Cannot open $uri for writing")
+
 private fun AccountEntity.toDto() = AccountDto(
     id = id,
     name = name,
@@ -244,6 +262,21 @@ private fun TransactionEntity.toDto() = TransactionDto(
     categoryId = categoryId,
     dateEpochDay = dateEpochDay,
     note = note,
+    createdAtUtc = createdAtUtc,
+)
+
+private fun RecurringRuleEntity.toDto() = RecurringRuleDto(
+    id = id,
+    type = type.name,
+    amountMinor = amountMinor,
+    accountId = accountId,
+    targetAccountId = targetAccountId,
+    targetAmountMinor = targetAmountMinor,
+    categoryId = categoryId,
+    note = note,
+    frequency = frequency.name,
+    anchorEpochDay = anchorEpochDay,
+    nextEpochDay = nextEpochDay,
     createdAtUtc = createdAtUtc,
 )
 

@@ -6,11 +6,8 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -33,13 +30,7 @@ fun AccountsRoute(
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
 
-    var editorOpenedOnStart by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(openEditorOnStart) {
-        if (openEditorOnStart && !editorOpenedOnStart) {
-            editorOpenedOnStart = true
-            viewModel.startCreate()
-        }
-    }
+    LaunchedEffect(openEditorOnStart) { if (openEditorOnStart) viewModel.startCreateOnArrival() }
 
     // Undo offers queue in the view model, oldest first, one snackbar at a time. Leaving the tab
     // cancels the snackbar without answering it, so the offer is shown again on return; only
