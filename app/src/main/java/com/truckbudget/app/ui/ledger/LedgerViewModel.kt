@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.truckbudget.app.data.db.entity.AccountWithBalance
 import com.truckbudget.app.data.db.entity.TransactionWithDetails
 import com.truckbudget.app.data.repo.AccountRepository
-import com.truckbudget.app.data.repo.InvalidTransactionException
 import com.truckbudget.app.data.repo.TransactionRepository
 import com.truckbudget.app.domain.model.Account
 import com.truckbudget.app.domain.model.AccountType
@@ -18,8 +17,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** One column of the ledger head. */
@@ -130,21 +127,7 @@ class LedgerViewModel @Inject constructor(
      * already had still pass. If it is refused, the entry stays deleted and a message says why.
      */
     fun undoDelete(key: Long) {
-        val transaction = notices.takeUndo(key) ?: return
-        viewModelScope.launch {
-            try {
-                transactionRepository.restoreDeleted(transaction)
-            } catch (error: InvalidTransactionException) {
-                notices.post(LedgerMessage.RestoreFailed(error.reason))
-            } catch (_: IllegalArgumentException) {
-                notices.post(LedgerMessage.RestoreFailed(null))
-            } catch (_: RuntimeException) {
-                // The row is already there, or the database refused the write. A cancellation is
-                // also a RuntimeException: this coroutine's own one goes on up.
-                currentCoroutineContext().ensureActive()
-                notices.post(LedgerMessage.RestoreFailed(null))
-            }
-        }
+        viewModelScope.launch { restoreUndoneEntry(notices, transactionRepository, key) }
     }
 
     fun consumeMessage(key: Long) = notices.consumeMessage(key)
@@ -159,8 +142,35 @@ class LedgerViewModel @Inject constructor(
             today: LocalDate,
         ): LedgerUiState {
             val currencyById = all.associate { it.id to it.currencyCode }
+            val days = buildDays(feed, currencyById, today)
+            return LedgerUiState(
+                isLoading = false,
+                accounts = active.map {
+                    HeadAccount(
+                        id = it.account.id,
+                        name = it.account.name,
+                        type = it.account.type,
+                        currencyCode = it.account.currencyCode,
+                        balanceMinor = it.currentBalanceMinor,
+                    )
+                },
+                days = days,
+                currentYear = today.year,
+            )
+        }
+
+        /**
+         * [feed] (in feed order) as ruled day sections: each day's entries with its net per
+         * currency, and whether it is today or yesterday. Entries whose account currency is not
+         * in [currencyById] are left out.
+         */
+        internal fun buildDays(
+            feed: List<TransactionWithDetails>,
+            currencyById: Map<Long, String>,
+            today: LocalDate,
+        ): List<DaySection> {
             val todayEpochDay = today.toEpochDay()
-            val days = feed
+            return feed
                 .groupBy { it.transaction.dateEpochDay }
                 .map { (epochDay, items) ->
                     val rows = items.mapNotNull { it.toRow(currencyById) }
@@ -176,20 +186,6 @@ class LedgerViewModel @Inject constructor(
                     )
                 }
                 .filter { it.entries.isNotEmpty() }
-            return LedgerUiState(
-                isLoading = false,
-                accounts = active.map {
-                    HeadAccount(
-                        id = it.account.id,
-                        name = it.account.name,
-                        type = it.account.type,
-                        currencyCode = it.account.currencyCode,
-                        balanceMinor = it.currentBalanceMinor,
-                    )
-                },
-                days = days,
-                currentYear = today.year,
-            )
         }
 
         private fun TransactionWithDetails.toRow(currencyById: Map<Long, String>): EntryRow? {

@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -94,12 +95,15 @@ data class BudgetsActions(
     val onAddBudget: () -> Unit = {},
     val onEditBudget: (Long) -> Unit = {},
     val onOpenFirstAccount: () -> Unit = {},
+    val onCopyPreviousMonth: () -> Unit = {},
+    val onOpenSpending: (YearMonth, String) -> Unit = { _, _ -> },
 )
 
 /**
  * The budgets page, stateless: a month head (month, currency, and the month's spent, budgeted
- * and left columns) closed by the double rule, then the ruled budget lines, then the spending
- * chart. Capped at 840dp and centred like the ledger.
+ * and left columns, with unbudgeted spending written under them) closed by the double rule,
+ * then the ruled budget lines, then a ruled link to the month's spending by category. Capped
+ * at 840dp and centred like the ledger.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -143,7 +147,7 @@ fun BudgetsScreen(
                         actionLabel = stringResource(R.string.budgets_empty_accounts_action),
                         onAction = actions.onOpenFirstAccount,
                     )
-                    else -> BudgetsPageContent(page, page.month, page.currencyCode, actions)
+                    else -> BudgetsPageContent(page, page.month, page.currencyCode, state.isError, actions)
                 }
             }
         }
@@ -151,7 +155,13 @@ fun BudgetsScreen(
 }
 
 @Composable
-private fun BudgetsPageContent(page: BudgetsPage, month: YearMonth, currencyCode: String, actions: BudgetsActions) {
+private fun BudgetsPageContent(
+    page: BudgetsPage,
+    month: YearMonth,
+    currencyCode: String,
+    isError: Boolean,
+    actions: BudgetsActions,
+) {
     val locale = currentLocale()
     val monthLabel = remember(month, locale) { monthLabel(month, locale) }
     val fontScale = LocalDensity.current.fontScale
@@ -165,6 +175,15 @@ private fun BudgetsPageContent(page: BudgetsPage, month: YearMonth, currencyCode
                 item(key = "currencies", contentType = "currencies") {
                     CurrencyTabs(page.currencies, currencyCode, actions.onCurrencyChange)
                 }
+            }
+            if (isError) {
+                item(key = "error", contentType = "empty") {
+                    EmptyPage(
+                        title = stringResource(R.string.spending_error_title),
+                        body = stringResource(R.string.spending_error_body),
+                    )
+                }
+                return@LazyColumn
             }
             item(key = "head", contentType = "head") {
                 MonthHead(page, currencyCode)
@@ -180,14 +199,26 @@ private fun BudgetsPageContent(page: BudgetsPage, month: YearMonth, currencyCode
             }
             if (page.lines.isEmpty()) {
                 item(key = "limits-empty", contentType = "empty") {
+                    val previousLabel = remember(month, locale) { monthLabel(month.minusMonths(1), locale) }
+                    val canCopy = page.canCreateBudget && page.copyableFromPreviousMonth > 0
                     EmptyPage(
                         title = stringResource(R.string.budgets_empty_title, monthLabel),
                         body = stringResource(
                             if (page.canCreateBudget) R.string.budgets_empty_body else R.string.budgets_empty_archived_body,
                             currencyCode,
                         ),
-                        actionLabel = if (page.canCreateBudget) stringResource(R.string.budgets_add) else null,
-                        onAction = actions.onAddBudget,
+                        // Copying last month's limits is the quicker start when there are any.
+                        actionLabel = when {
+                            canCopy -> pluralStringResource(
+                                R.plurals.budgets_copy_previous,
+                                page.copyableFromPreviousMonth,
+                                page.copyableFromPreviousMonth,
+                                previousLabel,
+                            )
+                            page.canCreateBudget -> stringResource(R.string.budgets_add)
+                            else -> null
+                        },
+                        onAction = if (canCopy) actions.onCopyPreviousMonth else actions.onAddBudget,
                     )
                 }
             } else {
@@ -196,22 +227,48 @@ private fun BudgetsPageContent(page: BudgetsPage, month: YearMonth, currencyCode
                 }
             }
 
-            item(key = "spending-head", contentType = "section") {
-                SectionHead(stringResource(R.string.budgets_section_spending), moneyWidth = null, trailing = currencyCode)
-            }
-            item(key = "spending", contentType = "chart") {
-                if (page.spending.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.budgets_no_spending, currencyCode, monthLabel),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = PageMargin, vertical = 16.dp),
-                    )
-                } else {
-                    SpendingChart(page.spending, currencyCode, monthLabel)
-                }
+            item(key = "spending-link", contentType = "link") {
+                SpendingLink(monthLabel, currencyCode, onClick = { actions.onOpenSpending(month, currencyCode) })
             }
         }
+    }
+}
+
+/**
+ * A ruled line that opens the spending page on this month and currency: spending per category,
+ * with shares, a trend and the entries behind each line.
+ */
+@Composable
+private fun SpendingLink(monthLabel: String, currencyCode: String, onClick: () -> Unit) {
+    val rule = Ledger.colors.ruleStrong
+    val description = stringResource(R.string.a11y_budgets_open_spending, monthLabel, currencyCode)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 24.dp)
+            .heightIn(min = 56.dp)
+            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .drawBehind {
+                drawLine(rule, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+                val y = size.height - 0.5.dp.toPx()
+                drawLine(rule, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+            }
+            .padding(horizontal = PageMargin, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.budgets_open_spending),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Icon(
+            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = Ledger.colors.ruleStrong,
+        )
     }
 }
 
@@ -277,41 +334,67 @@ private fun CurrencyTabs(currencies: List<String>, selected: String, onSelect: (
 
 /**
  * The month head: ruled columns like the ledger head. Spent (every expense of the month in the
- * currency), and with budgets, Budgeted and Left. When the budgets are over in total, the last
- * column says Over and its figure is red, so the state is in the words, not only the ink.
+ * currency), and with budgets, Budgeted and Left: the limits minus what was spent in budgeted
+ * categories. Spending in categories without a budget is written on its own line under the
+ * columns instead of being taken from Left. When the budgets are over in total, the last column
+ * says Over and its figure is red, so the state is in the words, not only the ink.
  */
 @Composable
 private fun MonthHead(page: BudgetsPage, currencyCode: String) {
     val hasBudgets = page.lines.isNotEmpty()
     val remaining = page.totalRemainingMinor
     val rule = Ledger.colors.rule
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        val columns = buildList {
-            add(Triple(stringResource(R.string.budgets_head_spent), page.totalSpentMinor, false))
-            if (hasBudgets) {
-                add(Triple(stringResource(R.string.budgets_head_budgeted), page.totalBudgetedMinor, false))
-                if (remaining < 0) {
-                    add(Triple(stringResource(R.string.budgets_head_over), -remaining, true))
-                } else {
-                    add(Triple(stringResource(R.string.budgets_head_left), remaining, false))
+    Column {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            val columns = buildList {
+                add(Triple(stringResource(R.string.budgets_head_spent), page.totalSpentMinor, false))
+                if (hasBudgets) {
+                    add(Triple(stringResource(R.string.budgets_head_budgeted), page.totalBudgetedMinor, false))
+                    if (remaining < 0) {
+                        add(Triple(stringResource(R.string.budgets_head_over), -remaining, true))
+                    } else {
+                        add(Triple(stringResource(R.string.budgets_head_left), remaining, false))
+                    }
                 }
             }
+            columns.forEachIndexed { index, (label, minor, isOver) ->
+                HeadColumn(
+                    label = label,
+                    minor = minor,
+                    currencyCode = currencyCode,
+                    isOver = isOver,
+                    modifier = Modifier
+                        .weight(1f)
+                        .drawBehind {
+                            if (index > 0) drawLine(rule, Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx())
+                        },
+                )
+            }
+            // A lone Spent column keeps the head's column width instead of stretching across it.
+            if (columns.size == 1) Spacer(Modifier.weight(2f))
         }
-        columns.forEachIndexed { index, (label, minor, isOver) ->
-            HeadColumn(
-                label = label,
-                minor = minor,
-                currencyCode = currencyCode,
-                isOver = isOver,
+        // Left counts budgeted categories only; what else was spent is written under the columns.
+        if (hasBudgets && page.unbudgetedSpentMinor > 0) {
+            val spoken = stringResource(
+                R.string.a11y_budgets_unbudgeted,
+                MoneyFormat.spokenSigned(LocalResources.current, page.unbudgetedSpentMinor, currencyCode),
+            )
+            Text(
+                text = stringResource(
+                    R.string.budgets_unbudgeted,
+                    MoneyFormat.unsigned(page.unbudgetedSpentMinor, currencyCode),
+                    currencyCode,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
                 modifier = Modifier
-                    .weight(1f)
-                    .drawBehind {
-                        if (index > 0) drawLine(rule, Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx())
-                    },
+                    .fillMaxWidth()
+                    .clearAndSetSemantics { contentDescription = spoken }
+                    .padding(horizontal = PageMargin)
+                    .padding(bottom = 10.dp),
             )
         }
-        // A lone Spent column keeps the head's column width instead of stretching across it.
-        if (columns.size == 1) Spacer(Modifier.weight(2f))
     }
 }
 

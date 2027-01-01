@@ -115,7 +115,7 @@ class BudgetsViewModelTest {
         val eur = accounts.insert(account("Card", "EUR"))
         transactions.insert(expense(eur, 120_00, category = GROCERIES, date = day(2026, 12, 3)))
         transactions.insert(expense(eur, 30_00, category = DINING, date = day(2026, 12, 4)))
-        // Unbudgeted spending still counts in the head's Spent and Left/Over arithmetic.
+        // Unbudgeted spending counts in the head's Spent, but not against Left.
         transactions.insert(expense(eur, 20_00, category = 3, date = day(2026, 12, 4)))
         // Another month: counts for nothing in December.
         transactions.insert(expense(eur, 999_00, category = GROCERIES, date = day(2026, 11, 30)))
@@ -133,13 +133,14 @@ class BudgetsViewModelTest {
         assertFalse(dining.isOverBudget)
         assertEquals(150_00L, state.page.totalBudgetedMinor)
         assertEquals(170_00L, state.page.totalSpentMinor)
-        assertEquals(-20_00L, state.page.totalRemainingMinor)
-        assertTrue(state.page.spending.single { it.categoryId == GROCERIES }.isOverBudget)
-        assertFalse(state.page.spending.single { it.categoryId == DINING }.isOverBudget)
+        assertEquals(150_00L, state.page.budgetedSpentMinor)
+        assertEquals(20_00L, state.page.unbudgetedSpentMinor)
+        // 150.00 budgeted − 150.00 spent in budgeted categories: the 20.00 elsewhere is not taken.
+        assertEquals(0L, state.page.totalRemainingMinor)
     }
 
     @Test
-    fun transfersAndIncome_countNeitherAsSpent_norInTheChart() = runTest {
+    fun transfersAndIncome_countNeitherAsSpent_norInTheHead() = runTest {
         subscribe()
         val eur = accounts.insert(account("Card", "EUR", initial = 1_000_00))
         val eur2 = accounts.insert(account("Savings", "EUR"))
@@ -152,12 +153,12 @@ class BudgetsViewModelTest {
         vm.selectCurrency("EUR")
 
         val state = awaitState {
-            it.page.currencyCode == "EUR" && it.page.lines.isNotEmpty() && it.page.spending.isNotEmpty()
+            it.page.currencyCode == "EUR" && it.page.lines.isNotEmpty() && it.page.totalSpentMinor > 0
         }
 
         assertEquals(10_00L, state.page.lines.single().spentMinor)
-        assertEquals(listOf(GROCERIES), state.page.spending.map { it.categoryId })
         assertEquals(10_00L, state.page.totalSpentMinor)
+        assertEquals(0L, state.page.unbudgetedSpentMinor)
     }
 
     @Test
@@ -172,15 +173,16 @@ class BudgetsViewModelTest {
         budgets.upsert(budget(GROCERIES, 60_00, "USD"))
 
         // The default currency setting is USD, which an account holds.
-        val usdPage = awaitState { it.page.currencyCode == "USD" && it.page.lines.isNotEmpty() && it.page.spending.size == 2 }
+        val usdPage = awaitState { it.page.currencyCode == "USD" && it.page.lines.isNotEmpty() && it.page.totalSpentMinor == 75_00L }
         assertEquals(listOf("EUR", "USD"), usdPage.page.currencies)
         assertEquals(70_00L, usdPage.page.lines.single().spentMinor)
         assertEquals(60_00L, usdPage.page.lines.single().limitMinor)
         assertTrue(usdPage.page.lines.single().isOverBudget)
         assertEquals(75_00L, usdPage.page.totalSpentMinor)
+        assertEquals(5_00L, usdPage.page.unbudgetedSpentMinor)
 
         vm.selectCurrency("EUR")
-        val eurPage = awaitState { it.page.currencyCode == "EUR" && it.page.spending.size == 1 && it.page.lines.isNotEmpty() }
+        val eurPage = awaitState { it.page.currencyCode == "EUR" && it.page.totalSpentMinor == 10_00L && it.page.lines.isNotEmpty() }
         assertEquals(10_00L, eurPage.page.lines.single().spentMinor)
         assertEquals(50_00L, eurPage.page.lines.single().limitMinor)
         assertEquals(10_00L, eurPage.page.totalSpentMinor)
@@ -221,7 +223,7 @@ class BudgetsViewModelTest {
         val state = awaitState { !it.page.canCreateBudget && it.page.currencyCode == "USD" }
         assertEquals(listOf("EUR", "USD"), state.page.currencies)
         assertEquals(70_00L, state.page.lines.single().spentMinor)
-        assertEquals(70_00L, state.page.spending.single().totalMinor)
+        assertEquals(70_00L, state.page.totalSpentMinor)
         vm.startCreate()
         assertNull(vm.uiState.value.editor)
     }
@@ -240,7 +242,7 @@ class BudgetsViewModelTest {
         assertTrue(state.page.hasAccounts)
         assertEquals("USD", state.page.currencyCode)
         assertEquals(70_00L, state.page.lines.single().spentMinor)
-        assertEquals(70_00L, state.page.spending.single().totalMinor)
+        assertEquals(70_00L, state.page.totalSpentMinor)
         vm.startCreate()
         assertNull(vm.uiState.value.editor)
     }
@@ -494,17 +496,66 @@ class BudgetsViewModelTest {
     }
 
     @Test
-    fun chartColumns_keepTheLargest_andSumTheRestInOneColumn() {
-        val spending = (1L..8L).map { CategorySpend(it, "C$it", "ic", (10 - it) * 100, isOverBudget = it == 2L) }
+    fun left_isBudgetedMinusSpentInBudgetedCategories_andOverWhenThoseOverspend() = runTest {
+        subscribe()
+        val eur = accounts.insert(account("Card", "EUR"))
+        transactions.insert(expense(eur, 80_00, category = GROCERIES, date = day(2026, 12, 3)))
+        // A large unbudgeted expense: before, it turned Left into Over on its own.
+        transactions.insert(expense(eur, 500_00, category = 3, date = day(2026, 12, 3)))
+        budgets.upsert(budget(GROCERIES, 100_00))
 
-        val columns = chartColumns(spending)
+        val left = awaitState { it.page.lines.size == 1 && it.page.totalSpentMinor == 580_00L }
+        assertEquals(20_00L, left.page.totalRemainingMinor)
+        assertEquals(500_00L, left.page.unbudgetedSpentMinor)
 
-        assertEquals(MAX_CHART_COLUMNS, columns.size)
-        assertEquals(listOf("C1", "C2", "C3", "C4", "C5"), columns.take(5).map { it.label })
-        assertTrue(columns[1].isOverBudget)
-        assertEquals(3, columns.last().restCount)
-        assertEquals((2L + 3L + 4L) * 100, columns.last().totalMinor)
-        assertEquals(spending.take(3).map { it.totalMinor }, chartColumns(spending.take(3)).map { it.totalMinor })
+        transactions.insert(expense(eur, 50_00, category = GROCERIES, date = day(2026, 12, 4)))
+        val over = awaitState { it.page.budgetedSpentMinor == 130_00L }
+        assertEquals(-30_00L, over.page.totalRemainingMinor)
+    }
+
+    @Test
+    fun copyPreviousMonth_offersOnlyActiveUncoveredLimits_andCopiesThem() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR"))
+        budgets.upsert(budget(GROCERIES, 100_00, month = "2026-11"))
+        budgets.upsert(budget(DINING, 50_00, month = "2026-11"))
+        budgets.upsert(budget(3L, 70_00, month = "2026-11"))
+        // Another currency: never offered on the EUR page.
+        budgets.upsert(budget(4L, 10_00, currency = "USD", month = "2026-11"))
+        categories.archive(3L)
+
+        val offer = awaitState { it.page.copyableFromPreviousMonth == 2 }
+        assertTrue(offer.page.lines.isEmpty())
+
+        vm.copyPreviousMonth()
+
+        val copied = awaitState { it.page.lines.size == 2 }
+        assertEquals(
+            listOf(GROCERIES to 100_00L, DINING to 50_00L),
+            copied.page.lines.map { it.categoryId to it.limitMinor },
+        )
+        assertEquals(0, copied.page.copyableFromPreviousMonth)
+        // November is untouched.
+        assertEquals(3, db.monthlyBudgetDao().getForMonth("2026-11", "EUR").size)
+    }
+
+    @Test
+    fun copyPreviousMonth_neverOverwritesALimitAlreadySet() = runTest {
+        subscribe()
+        accounts.insert(account("Card", "EUR"))
+        budgets.upsert(budget(GROCERIES, 100_00, month = "2026-11"))
+        budgets.upsert(budget(DINING, 50_00, month = "2026-11"))
+        budgets.upsert(budget(GROCERIES, 999_00))
+
+        val offer = awaitState { it.page.lines.size == 1 }
+        assertEquals(1, offer.page.copyableFromPreviousMonth)
+
+        // The repository skips the taken key even when asked directly.
+        assertEquals(1, budgets.copyFromPreviousMonth("2026-12", "EUR"))
+
+        val state = awaitState { it.page.lines.size == 2 }
+        assertEquals(999_00L, state.page.lines.single { it.categoryId == GROCERIES }.limitMinor)
+        assertEquals(50_00L, state.page.lines.single { it.categoryId == DINING }.limitMinor)
     }
 
     private companion object {

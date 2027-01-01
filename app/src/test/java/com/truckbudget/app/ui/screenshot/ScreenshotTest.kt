@@ -16,7 +16,6 @@ import com.truckbudget.app.ui.budgets.BudgetSlipSave
 import com.truckbudget.app.ui.budgets.BudgetsActions
 import com.truckbudget.app.ui.budgets.BudgetsScreen
 import com.truckbudget.app.ui.budgets.BudgetsUiState
-import com.truckbudget.app.ui.budgets.SpendingChart
 import com.truckbudget.app.ui.ledger.LedgerScreen
 import com.truckbudget.app.ui.ledger.LedgerUiState
 import com.truckbudget.app.ui.navigation.TopLevelDestination
@@ -36,6 +35,19 @@ import java.util.TimeZone
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import com.truckbudget.app.ui.spending.CategoryTransactionsScreen
+import com.truckbudget.app.ui.spending.SpendingActions
+import com.truckbudget.app.ui.spending.SpendingScreen
+import com.truckbudget.app.ui.spending.SpendingUiState
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -275,14 +287,86 @@ class ScreenshotTest {
     @Test
     fun appLockUnavailable() = appLock(AppLockError.UNAVAILABLE, "phone-app-lock-unavailable.png")
 
-    /** The December chart on its own: nine categories, one over budget, the last four shared. */
     @Test
-    fun budgetsChart() {
+    fun budgetsCopyOffer() = budgets(SyntheticFixtures.budgetsCopyOffer, "phone-budgets-copy-offer.png")
+
+    private fun spending(
+        state: SpendingUiState,
+        file: String,
+        themeMode: ThemeMode = ThemeMode.LIGHT,
+        fontScale: Float = 1f,
+    ) {
         composeRule.setContent {
-            PhoneFrame(TopLevelDestination.BUDGETS) {
-                SpendingChart(SyntheticFixtures.budgets.page.spending, "EUR", "December 2026")
+            PhoneFrame(TopLevelDestination.SPENDING, themeMode, fontScale) {
+                SpendingScreen(state = state, actions = SpendingActions())
             }
         }
-        composeRule.onRoot().captureRoboImage(reviewFile("phone-budgets-chart.png"))
+        composeRule.onRoot().captureRoboImage(reviewFile(file))
+    }
+
+    @Test
+    fun spendingMonthLight() = spending(SyntheticFixtures.spendingMonth, "phone-spending-month-light.png")
+
+    @Test
+    fun spendingMonthDark() = spending(SyntheticFixtures.spendingMonth, "phone-spending-month-dark.png", ThemeMode.DARK)
+
+    @Test
+    fun spendingMonthFontScale130() =
+        spending(SyntheticFixtures.spendingMonth, "phone-spending-month-font130.png", fontScale = 1.3f)
+
+    @Test
+    fun spendingWeek() = spending(SyntheticFixtures.spendingWeek, "phone-spending-week.png")
+
+    @Test
+    fun spendingYear() = spending(SyntheticFixtures.spendingYear, "phone-spending-year.png")
+
+    @Test
+    fun spendingLargeNumbers() = spending(SyntheticFixtures.spendingLarge, "phone-spending-large.png")
+
+    @Test
+    fun spendingEmpty() = spending(SyntheticFixtures.spendingEmpty, "phone-spending-empty.png")
+
+    @Test
+    fun spendingError() = spending(SyntheticFixtures.spendingError, "phone-spending-error.png")
+
+    @Test
+    fun categoryTransactions() {
+        composeRule.setContent {
+            PhoneFrame(TopLevelDestination.SPENDING) {
+                CategoryTransactionsScreen(
+                    state = SyntheticFixtures.categoryTransactions,
+                    onBack = {},
+                    onEntryClick = {},
+                    snackbarHostState = rememberSnackbarHost(),
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile("phone-spending-category.png"))
+    }
+
+    /**
+     * Five destinations on the narrowest common phone at 130 % text: every label must stay on
+     * one line and whole. Rendered for review and asserted below.
+     */
+    @Test
+    @Config(qualifiers = NARROW_PHONE)
+    fun navigationBar_fiveItems_fitAt360dp_andFontScale130() {
+        composeRule.setContent {
+            PhoneFrame(TopLevelDestination.SPENDING, fontScale = 1.3f) {
+                SpendingScreen(state = SyntheticFixtures.spendingMonth, actions = SpendingActions())
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile("phone360-nav-font130.png"))
+        listOf("Ledger", "Accounts", "Budgets", "Spending", "Settings").forEach { label ->
+            val node = composeRule
+                .onNode(hasText(label) and hasAnyAncestor(isSelectable()), useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val layout = layouts.single()
+            assertEquals("$label must stay on one line", 1, layout.lineCount)
+            assertFalse("$label must not be cut off", layout.hasVisualOverflow)
+        }
     }
 }

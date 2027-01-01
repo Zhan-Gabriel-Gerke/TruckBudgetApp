@@ -60,6 +60,9 @@ class ComposeHostActivityRule : TestWatcher() {
 /** The phone the renders use: a 411 x 891 dp portrait screen at xxhdpi. */
 const val PHONE = "en-rGB-w411dp-h891dp-xxhdpi"
 
+/** The narrowest common phone: 360 x 780 dp portrait at xxhdpi. */
+const val NARROW_PHONE = "en-rGB-w360dp-h780dp-xxhdpi"
+
 /**
  * Where design-review renders go: `<repo>/.impeccable/review/`. Unit tests run with the module
  * directory as working directory, so the repository root is found by walking up to

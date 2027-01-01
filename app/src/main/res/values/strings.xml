@@ -6,11 +6,13 @@
     <string name="destination_ledger">Ledger</string>
     <string name="destination_accounts">Accounts</string>
     <string name="destination_budgets">Budgets</string>
+    <string name="destination_spending">Spending</string>
     <string name="destination_settings">Settings</string>
 
     <!-- Shared actions -->
     <string name="action_cancel">Cancel</string>
     <string name="action_undo">Undo</string>
+    <string name="action_back">Back</string>
 
     <!-- Ledger -->
     <string name="ledger_title">Ledger</string>
@@ -146,18 +148,21 @@
     <string name="budgets_head_left">Left</string>
     <string name="budgets_head_over">Over</string>
     <string name="budgets_section_limits">Limits</string>
-    <string name="budgets_section_spending">Spending by category</string>
     <string name="budgets_empty_accounts_title">No accounts to budget yet</string>
     <string name="budgets_empty_accounts_body">A budget limits what one category may take from your accounts in a month. Open an account first; its currency sets the budgets\' currency.</string>
     <string name="budgets_empty_accounts_action">Open the first account</string>
     <string name="budgets_empty_title">No limits for %1$s</string>
     <string name="budgets_empty_body">Set a monthly limit on a category. Every expense in %1$s counts against it, and what is left is ruled here.</string>
     <string name="budgets_empty_archived_body">No budgets are set for this month in %1$s. Archived accounts keep their spending history here; add an active account to set a new budget.</string>
-    <string name="budgets_no_spending">Nothing spent in %1$s in %2$s.</string>
-    <plurals name="budgets_chart_rest">
-        <item quantity="one">%d more</item>
-        <item quantity="other">%d more</item>
+    <string name="budgets_unbudgeted">Unbudgeted spending: %1$s %2$s</string>
+    <string name="a11y_budgets_unbudgeted">Unbudgeted spending, %1$s</string>
+    <string name="budgets_open_spending">Spending by category</string>
+    <string name="a11y_budgets_open_spending">Open spending by category for %1$s in %2$s</string>
+    <plurals name="budgets_copy_previous">
+        <item quantity="one">Copy %1$d limit from %2$s</item>
+        <item quantity="other">Copy %1$d limits from %2$s</item>
     </plurals>
+    <string name="budgets_copy_failed">The limits were not copied.</string>
     <string name="budget_line_left">%1$s %2$s left</string>
     <string name="budget_line_over">Over by %1$s %2$s</string>
     <string name="budget_line_of">of %1$s</string>
@@ -185,9 +190,56 @@
     <string name="a11y_budget_line">%1$s, spent %2$s of %3$s, %4$s left</string>
     <string name="a11y_budget_line_over">%1$s, spent %2$s of %3$s, over budget by %4$s</string>
     <string name="a11y_edit_budget">Edit budget</string>
-    <string name="a11y_chart">Spending by category, %1$s, %2$s: %3$s</string>
-    <string name="a11y_chart_item">%1$s %2$s</string>
-    <string name="a11y_chart_item_over">%1$s %2$s, over budget</string>
+
+    <!-- Spending -->
+    <string name="spending_title">Spending</string>
+    <string name="spending_empty_accounts_title">No accounts to add up yet</string>
+    <string name="spending_empty_accounts_body">Spending is added up per category from the expenses on your accounts. Open an account first; its currency sets the currency of the figures here.</string>
+    <string name="spending_all_time">All time</string>
+    <string name="spending_period_day">Day</string>
+    <string name="spending_period_week">Week</string>
+    <string name="spending_period_month">Month</string>
+    <string name="spending_period_year">Year</string>
+    <string name="spending_period_all">All</string>
+    <string name="spending_period_custom">Range</string>
+    <string name="spending_period_previous">Previous period</string>
+    <string name="spending_period_next">Next period</string>
+    <string name="spending_current_day">Today</string>
+    <string name="spending_current_week">This week</string>
+    <string name="spending_current_year">This year</string>
+    <string name="spending_current_range">Up to today</string>
+    <string name="spending_range_title">Choose a range</string>
+    <string name="spending_range_change">Change the range</string>
+    <string name="spending_range_confirm">Show range</string>
+    <string name="spending_currency_show">Show spending in %1$s</string>
+    <string name="spending_head_spent">Spent</string>
+    <string name="spending_head_entries">Entries</string>
+    <plurals name="spending_entries">
+        <item quantity="one">%d entry</item>
+        <item quantity="other">%d entries</item>
+    </plurals>
+    <string name="spending_section_trend">Over time</string>
+    <string name="spending_trend_per_day">per day</string>
+    <string name="spending_trend_per_week">per week</string>
+    <string name="spending_trend_per_month">per month</string>
+    <string name="spending_trend_per_year">per year</string>
+    <string name="spending_section_categories">By category</string>
+    <string name="spending_line_over">Over budget by %1$s %2$s</string>
+    <string name="spending_empty_title">No expenses for %1$s</string>
+    <string name="spending_empty_body">Expenses from %1$s accounts dated in this period are added up here, largest category first. Income and transfers between your accounts never count.</string>
+    <string name="spending_error_title">These totals can\'t be shown</string>
+    <string name="spending_error_body">The expenses of this period could not be read or are too large to add up exactly. Choose another period or currency; nothing in your ledger has changed.</string>
+    <string name="spending_category_unknown">Category not found</string>
+    <string name="spending_drill_unreadable">This list could not be opened. Go back and open the category again.</string>
+    <string name="spending_drill_empty_body">No expense in this category from %1$s accounts is dated in this period.</string>
+    <string name="a11y_spending_line">%1$s, %2$s, %3$s of spending, %4$s</string>
+    <string name="a11y_spending_line_over">%1$s, %2$s, %3$s of spending, %4$s, over budget by %5$s</string>
+    <string name="a11y_spending_open_category">Show entries</string>
+    <string name="a11y_spending_drill_head">%1$s, spent %2$s, %3$s</string>
+    <plurals name="a11y_spending_trend">
+        <item quantity="one">Spending %1$s, %2$s. Highest: %4$s, %3$s. %5$d without spending.</item>
+        <item quantity="other">Spending %1$s, %2$s. Highest: %4$s, %3$s. %5$d without spending.</item>
+    </plurals>
 
     <!-- Settings, privacy and backup -->
     <string name="settings_title">Settings</string>

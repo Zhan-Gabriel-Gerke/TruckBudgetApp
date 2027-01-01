@@ -2,10 +2,12 @@ package com.truckbudget.app.data.repo
 
 import com.truckbudget.app.data.db.entity.AccountEntity
 import com.truckbudget.app.data.db.entity.CategoryEntity
+import com.truckbudget.app.data.db.entity.DailyCategoryExpense
 import com.truckbudget.app.data.db.entity.MonthlyBudgetEntity
 import com.truckbudget.app.data.db.entity.TransactionEntity
 import com.truckbudget.app.domain.model.Account
 import com.truckbudget.app.domain.model.Category
+import com.truckbudget.app.domain.model.DailyCategorySpend
 import com.truckbudget.app.domain.model.MonthlyBudget
 import com.truckbudget.app.domain.model.Transaction
 
@@ -87,4 +89,15 @@ internal fun MonthlyBudget.toEntity() = MonthlyBudgetEntity(
     yearMonth = yearMonth,
     currencyCode = currencyCode,
     limitMinor = limitMinor,
+)
+
+internal fun DailyCategoryExpense.toDomain() = DailyCategorySpend(
+    categoryId = categoryId,
+    categoryName = categoryName,
+    categoryIconKey = iconKey,
+    isCategoryArchived = isCategoryArchived,
+    epochDay = epochDay,
+    totalMinor = totalMinor,
+    entryCount = entryCount,
+    budgetLimitMinor = limitMinor,
 )

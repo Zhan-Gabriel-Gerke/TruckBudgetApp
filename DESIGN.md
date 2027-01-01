@@ -326,8 +326,8 @@ The build is the record. These differences from the direction contract are delib
 - **Ledger head scrolling.** The contract says "scrolling sideways past three accounts". The build scrolls when the accounts at 156dp each are wider than the page. Columns are then sized so that 3.25 show, with the fourth peeking at the edge. On a phone this starts at three accounts. On a tablet up to five columns sit still.
 - **Day head rule.** The contract asks for "one rule" under a day head. The build uses the strong rule-green ink there, a step heavier in colour than the entry hairlines. The money-column rule also runs through the day head.
 - **Day net colour.** A negative day net is ledger red. A positive day net is faded ink (body-medium), not full money-in ink, so the day total stays quieter than the entries.
-- **Navigation.** The contract names the Material navigation bar. From 600dp wide the build switches to a navigation rail in the same colours.
-- **Page cap scope.** The 840dp page cap applies to the ledger, Budgets and Settings screens and their top bars. Accounts runs full width.
+- **Navigation.** The contract names the Material navigation bar. From 600dp wide the build switches to a navigation rail in the same colours. With five destinations, labels shrink one step at a time (down to 9sp) instead of clipping or wrapping at 360dp and 130% font scale.
+- **Page cap scope.** The 840dp page cap applies to the ledger, Budgets, Spending (and its category entries page) and Settings screens and their top bars. Accounts runs full width.
 
 ### Known gaps (not rules)
 
@@ -458,7 +458,7 @@ Character: one ruled line per entry.
 - **Rule-in:** see Motion.
 
 ### Ink stamp FAB
-The screen's one primary action. Material's 56dp FAB cut to 2dp corners, filled with Stamp Green and carrying a 1dp square inset border (46dp square) at 75% alpha. The icon is a 26dp "+". Only on the ledger (when accounts exist) and Accounts.
+The screen's one primary action. Material's 56dp FAB cut to 2dp corners, filled with Stamp Green and carrying a 1dp square inset border (46dp square) at 75% alpha. The icon is a 26dp "+". Only on the ledger (when accounts exist), Accounts and Budgets (when a limit can be created).
 
 ### Slip sheet
 A ModalBottomSheet styled as a paper slip. It is `slip`-coloured with 4dp top corners and tonal elevation 0. Its grip is a square 36×3dp bar in `outline`, with 10dp above and 6dp below. It opens fully expanded and has no half-open stop. The body scrolls with 16dp side margins and 16dp bottom padding. The primary action is pinned under a hairline with 12dp vertical padding, above the navigation bar and the keyboard. Field order: title (Title Large) and double rule, mode selector, amount, account, category or target, date, note, delete (edit only).
@@ -474,13 +474,26 @@ Material's filter chip cut to 2dp corners and 40dp tall. Unselected tabs are tra
 A Material filled text field reduced to a written line. It has no fill, and the 16dp inner side padding is removed, so text and suffix sit on the page margin. The underline is `outline` when unfocused and `ruleStrong` when focused, and the cursor is `ruleStrong` (red on error). Amount fields are right-aligned with the currency code as a Currency-style suffix. Helper and error text goes below as a FieldNote (Body Small, 4dp top, red on error).
 
 ### Month budget head
-The Budgets page opens with previous/next month controls and an optional return to “This month”, followed by ruled currency tabs only when accounts use more than one currency. Archived accounts keep their currencies and reports selectable; creating a new limit requires an active account in the selected currency. Three ruled columns—SPENT, BUDGETED and LEFT (or OVER)—summarize the selected month and currency. LEFT/OVER is BUDGETED minus all SPENT, including unbudgeted categories, so the head uses one arithmetic basis. Figures are right-aligned and shrink to fit; the head closes with the double rule. Month and currency changes come from the single page state, and the current month follows the zone clock across midnight and month rollover.
+The Budgets page opens with previous/next month controls and an optional return to “This month”, followed by ruled currency tabs only when accounts use more than one currency. Archived accounts keep their currencies and reports selectable; creating a new limit requires an active account in the selected currency. Three ruled columns—SPENT, BUDGETED and LEFT (or OVER)—summarize the selected month and currency. SPENT is every expense in the month. LEFT/OVER is BUDGETED minus the spending in budgeted categories only, so a category without a limit never eats into the limits that exist. Spending in categories without a limit is written under the head as one faded line, “Unbudgeted spending: 154.29 EUR”, shown only when limits exist and it is non-zero; the head therefore never claims SPENT − BUDGETED = LEFT. Sums use exact `Long` arithmetic; an overflow shows the written error page instead of a wrapped figure. Figures are right-aligned and shrink to fit; the head closes with the double rule. Month and currency changes come from the single page state, and the current month follows the zone clock across midnight and month rollover.
 
 ### Budget line
 One ruled line per expense-category limit. The left side has the category icon and name over a thin square progress line and a written remainder: “57.20 EUR left” or “Over by 18.50 EUR”. The fixed money column holds spent over the limit. Ordinary spending is ink; an over-budget line is full-width red with a small ink tick at the limit position and an explicit written overage. Each line is one click target and one TalkBack description. Add and edit use the same paper-slip grammar as transaction entry, with only eligible expense categories and strict minor-unit parsing.
 
-### Spending chart
-A flat category chart below the limits, not a dashboard tile: square faded-ink columns, hairline guidelines and a rule-green baseline. An over-budget category is red. At most six columns appear—the largest five and one summed “N more” column. Long labels truncate. Vico receives minor-unit `Long` values only at the drawing boundary; round axis steps and labels are calculated from `Long` values, never binary floating-point money. The whole chart has one spoken summary naming each category and amount, including over-budget status. Months without expenses use a written empty state instead of axes.
+### Copy last month's limits
+When the selected month has no limits in the selected currency and the previous month had some, the empty page's action becomes “Copy N limits from November 2026” instead of “Set a budget”. Copying is one transaction. It takes only limits for active expense categories, never overwrites a limit already set for the month, and reports failure as a written notice.
+
+### Spending link
+The category chart no longer lives on Budgets. Below the limits, a ruled row “Spending by category →” opens the Spending destination on the same month and currency, replacing any saved Spending state.
+
+### Spending page
+A fifth destination that answers “where did the money go?” for one currency and one period. It uses the cash-book grammar, not a dashboard.
+- **Period:** ruled tabs Day, Week, Month, Year, All and Range. Range opens the Material date-range picker on 4dp corners. Below them, a period bar holds ‹ label › and, away from the current period, a return action. Weeks start on the locale's first day. A range steps by its own length. All has no arrows.
+- **Currency:** ruled currency tabs only when more than one currency is in use. Currencies are never added together.
+- **Head:** two ruled columns, SPENT and ENTRIES, closed by the double rule.
+- **Over time (trend strip):** flat Vico columns in faded ink on `rule` guidelines with a `ruleStrong` baseline, under a section head naming the bucket (PER DAY, PER WEEK, PER MONTH, PER YEAR). Day has no strip. Week and Month use days. Year uses months. Range and All adapt: days up to 31 days, weeks up to 90 days, months up to 36 months, then years. All runs from the first to the last day with spending. Empty buckets are drawn as zero. The strip is hidden when there are fewer than two buckets. Axis steps and labels come from `Long` minor units, and the strip has one spoken summary.
+- **By category:** one ruled line per category, largest first (ties by name). The left side shows the icon, the name (with “(archived)” after it when it applies), a thin share rule and the entry count. The money column shows the amount over its percentage. Percentages are shown to one decimal and always add up to exactly 100.0% (largest remainder). A share too small to show reads “<0.1%” and keeps a 2dp stub on its rule. Only in Month view, a category over its limit for that month and currency has a red rule and a written “Over budget by X”. Each line is one click target and one spoken description.
+- **Drill-down:** a line opens that category's entries for the same period and currency, on a page with a back top bar, a head of period, total and entries, and day sections of entry rows. The total always equals the line's figure. Edit, delete and undo work as on the ledger. All-time drill-down uses open bounds.
+- **States:** a written empty page (“No expenses for December 2026”) instead of axes, and a separate one when there are no accounts; a written error page when a figure overflows or the query fails. The figures, the trend and the over-budget flags for a selection all come from one query result, so a month or currency switch never mixes two selections.
 
 ### Settings rows
 Settings is one 840dp ruled page with Appearance, Security and Backup section heads. Theme uses the standard ruled tabs. The default-currency selector and the biometric turn-on/turn-off action are square outlined buttons at the row's end; explanatory copy wraps beside them at larger font scales. Backup has a short local-only explanation followed by paired Export JSON (stamp green) and Import JSON (outlined) actions. Operation results live beside their section as written notices, not transient toasts. Import confirmation is a slip-coloured dialog that explicitly names full replacement before the system file picker opens. Busy operations disable the other controls and show progress on the active action.
@@ -489,7 +502,7 @@ Settings is one 840dp ruled page with Appearance, Security and Backup section he
 While preferences are unread or the biometric session is locked, no ledger or navigation content is composed. The locked page is a centred 560dp column on the paper or board ground: a small rule-green lock icon, headline, hairline, recovery copy and a 52dp Unlock button. Strong-biometric cancellation leaves this page in place with a manual retry. Unavailable hardware or enrolment adds an Open security settings action. The same authenticator guards both changing the preference and opening the app.
 
 ### Navigation
-The Material navigation bar (rail from 600dp) on the Low paper step, tonal elevation 0. The indicator is the tab green. The selected icon is on-tab and the selected label is `ruleStrong`. Destinations: Ledger, Accounts, Budgets, Settings.
+The Material navigation bar (rail from 600dp) on the Low paper step, tonal elevation 0. The indicator is the tab green. The selected icon is on-tab and the selected label is `ruleStrong`. Destinations: Ledger, Accounts, Budgets, Spending, Settings. Labels are one line and step down in size to fit rather than clip. A category entries page keeps Spending lit, and reselecting Spending there returns to the Spending page.
 
 ### Motion
 - **Ink ease:** cubic-bezier(0.16, 1, 0.3, 1). It arrives quickly and settles slowly.
