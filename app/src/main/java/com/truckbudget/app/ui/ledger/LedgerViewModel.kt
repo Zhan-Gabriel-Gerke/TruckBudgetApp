@@ -19,9 +19,11 @@ import com.truckbudget.app.domain.model.DatePeriod
 import com.truckbudget.app.domain.model.LedgerFilter
 import com.truckbudget.app.domain.model.PeriodKind
 import com.truckbudget.app.domain.model.RepeatFrequency
+import com.truckbudget.app.domain.model.Transaction
 import com.truckbudget.app.domain.model.TransactionType
 import com.truckbudget.app.domain.service.LedgerMatcher
 import com.truckbudget.app.domain.service.MoneyParser
+import com.truckbudget.app.domain.service.RecurrenceSchedule
 import com.truckbudget.app.time.LocalDays
 import com.truckbudget.app.ui.transaction.AccountOption
 import com.truckbudget.app.ui.transaction.CategoryOption
@@ -95,6 +97,8 @@ data class RecurringRow(
     val entry: EntryRow,
     val frequency: RepeatFrequency,
     val nextEpochDay: Long,
+    /** How many of its dates have come and wait, [nextEpochDay] included; 0 if it is not due. */
+    val datesWaiting: Int = 0,
 ) {
     val id: Long get() = entry.id
 }
@@ -187,6 +191,8 @@ data class LedgerUiState(
     val undo: EntryUndo? = null,
     /** How many offers wait behind [undo]. */
     val queuedUndos: Int = 0,
+    /** The due entry just written in or skipped, while it can be taken back. */
+    val dueUndo: DueUndo? = null,
     /** The oldest message not yet shown. */
     val message: QueuedMessage? = null,
 ) {
@@ -214,7 +220,8 @@ class LedgerViewModel @Inject constructor(
         notices.messages,
         searchForm,
         recurringRepository.observeAll(),
-    ) { undos, messages, search, rules -> Local(undos, messages.firstOrNull(), search, rules) }
+        notices.dueUndo,
+    ) { undos, messages, search, rules, dueUndo -> Local(undos, messages.firstOrNull(), search, rules, dueUndo) }
 
     val uiState: StateFlow<LedgerUiState> = combine(
         accountRepository.observeActiveWithBalance(),
@@ -226,6 +233,7 @@ class LedgerViewModel @Inject constructor(
         buildState(active, all, feed, today, local.search, local.rules).copy(
             undo = local.undos.firstOrNull(),
             queuedUndos = (local.undos.size - 1).coerceAtLeast(0),
+            dueUndo = local.dueUndo,
             message = local.message,
         )
     }
@@ -273,17 +281,54 @@ class LedgerViewModel @Inject constructor(
 
     /**
      * Writes the entry of repeating entry [ruleId] due on [dueEpochDay] into the ledger. If it is
-     * refused, it stays due and a message says why.
+     * refused, it stays due and a message says why. Otherwise it can be taken back for a while.
      */
-    fun writeDue(ruleId: Long, dueEpochDay: Long) = changeRule(
-        onFailure = { LedgerMessage.WriteInFailed((it as? InvalidTransactionException)?.reason) },
-    ) { recurringRepository.writeDue(ruleId, dueEpochDay) }
+    fun writeDue(ruleId: Long, dueEpochDay: Long) {
+        val row = repeatingRow(ruleId)
+        changeRule(
+            onFailure = { LedgerMessage.WriteInFailed((it as? InvalidTransactionException)?.reason) },
+        ) {
+            recurringRepository.writeDue(ruleId, dueEpochDay)?.let { offerDueUndo(ruleId, dueEpochDay, it, row) }
+        }
+    }
 
-    /** Lets the date [dueEpochDay] of repeating entry [ruleId] pass without an entry. */
-    fun skipDue(ruleId: Long, dueEpochDay: Long) = changeRule { recurringRepository.skipDue(ruleId, dueEpochDay) }
+    /**
+     * Lets the date [dueEpochDay] of repeating entry [ruleId] pass without an entry. It can be
+     * taken back for a while.
+     */
+    fun skipDue(ruleId: Long, dueEpochDay: Long) {
+        val row = repeatingRow(ruleId)
+        changeRule {
+            if (recurringRepository.skipDue(ruleId, dueEpochDay)) offerDueUndo(ruleId, dueEpochDay, null, row)
+        }
+    }
+
+    private fun repeatingRow(ruleId: Long): EntryRow? = uiState.value.repeating.firstOrNull { it.id == ruleId }?.entry
+
+    private fun offerDueUndo(ruleId: Long, dueEpochDay: Long, written: Transaction?, row: EntryRow?) =
+        notices.offerDueUndo(ruleId, dueEpochDay, written, row?.categoryName, row?.targetAccountName)
+
+    /** Takes back what offer [key] is about: its date is due again, and an entry it wrote is gone. */
+    fun undoDue(key: Long) = changeRule {
+        val offer = notices.takeDueUndo(key) ?: return@changeRule
+        if (recurringRepository.undoDue(offer.ruleId, offer.dueEpochDay, offer.written)) {
+            // Were it deleted and then brought back, it would be in the ledger and due as well.
+            offer.written?.let { notices.dropUndoOfEntry(it.id) }
+        } else {
+            notices.post(LedgerMessage.RepeatChangeFailed)
+        }
+    }
+
+    /** The offer [key] timed out or was swiped away. */
+    fun dismissDueUndo(key: Long) {
+        notices.takeDueUndo(key)
+    }
 
     /** Ends repeating entry [ruleId]; the entries already written stay. */
-    fun stopRepeating(ruleId: Long) = changeRule { recurringRepository.stop(ruleId) }
+    fun stopRepeating(ruleId: Long) = changeRule {
+        recurringRepository.stop(ruleId)
+        notices.dropDueUndo(ruleId)
+    }
 
     /** Runs [change] to its end even if the page is left, and posts what went wrong, if anything. */
     private fun changeRule(
@@ -306,6 +351,7 @@ class LedgerViewModel @Inject constructor(
         val message: QueuedMessage?,
         val search: LedgerSearchForm?,
         val rules: List<RecurringRuleWithDetails>,
+        val dueUndo: DueUndo?,
     )
 
     companion object {
@@ -327,7 +373,7 @@ class LedgerViewModel @Inject constructor(
             rules: List<RecurringRuleWithDetails> = emptyList(),
         ): LedgerUiState {
             val currencyById = all.associate { it.id to it.currencyCode }
-            val repeating = rules.mapNotNull { it.toRow(currencyById) }
+            val repeating = rules.mapNotNull { it.toRow(currencyById, today) }
             val accountOptions = if (searchForm == null) emptyList() else accountOptions(feed, all)
             val categoryOptions = if (searchForm == null) emptyList() else categoryOptions(feed)
             // A choice whose last entry has gone is no longer offered, so it must not go on
@@ -350,7 +396,7 @@ class LedgerViewModel @Inject constructor(
                     )
                 },
                 days = days,
-                due = if (form == null) repeating.filter { it.nextEpochDay <= today.toEpochDay() } else emptyList(),
+                due = if (form == null) repeating.filter { it.datesWaiting > 0 } else emptyList(),
                 repeating = repeating,
                 search = form?.let {
                     LedgerSearch(
@@ -449,7 +495,7 @@ class LedgerViewModel @Inject constructor(
         }
 
         /** The rule as the entry it writes next, in the same words as the ledger's own rows. */
-        private fun RecurringRuleWithDetails.toRow(currencyById: Map<Long, String>): RecurringRow? {
+        private fun RecurringRuleWithDetails.toRow(currencyById: Map<Long, String>, today: LocalDate): RecurringRow? {
             val entry = TransactionWithDetails(
                 transaction = rule.toDomain().dueEntry().toEntity().copy(id = rule.id),
                 accountName = accountName,
@@ -458,7 +504,17 @@ class LedgerViewModel @Inject constructor(
                 categoryIconKey = categoryIconKey,
                 categoryColorHex = null,
             ).toRow(currencyById) ?: return null
-            return RecurringRow(entry, rule.frequency, rule.nextEpochDay)
+            return RecurringRow(
+                entry = entry,
+                frequency = rule.frequency,
+                nextEpochDay = rule.nextEpochDay,
+                datesWaiting = RecurrenceSchedule.datesWaiting(
+                    rule.frequency,
+                    rule.anchorEpochDay,
+                    rule.nextEpochDay,
+                    today.toEpochDay(),
+                ),
+            )
         }
 
         /**

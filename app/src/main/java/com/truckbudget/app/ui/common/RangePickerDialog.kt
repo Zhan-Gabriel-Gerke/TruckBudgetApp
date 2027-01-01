@@ -1,6 +1,7 @@
 package com.truckbudget.app.ui.common
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -10,9 +11,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.truckbudget.app.R
+import com.truckbudget.app.ui.theme.Ledger
 import java.time.LocalDate
 
 private const val MILLIS_PER_DAY = 86_400_000L
@@ -36,6 +39,12 @@ internal fun RangePickerDialog(
     )
     val start = state.selectedStartDateMillis
     val end = state.selectedEndDateMillis ?: start
+    // Material marks the days between the ends with the tab colour, which the paper swallows.
+    val colors = DatePickerDefaults.colors(
+        containerColor = Ledger.colors.slip,
+        dayInSelectionRangeContainerColor = lerp(Ledger.colors.slip, Ledger.colors.ruleStrong, 0.35f),
+        dayInSelectionRangeContentColor = MaterialTheme.colorScheme.onSurface,
+    )
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -55,9 +64,11 @@ internal fun RangePickerDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
         shape = MaterialTheme.shapes.large,
+        colors = colors,
     ) {
         DateRangePicker(
             state = state,
+            colors = colors,
             modifier = Modifier.weight(1f),
             title = {
                 Text(

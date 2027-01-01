@@ -1,15 +1,18 @@
 package com.truckbudget.app.ui.spending
 
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -43,7 +46,9 @@ import com.truckbudget.app.domain.service.SpendingTrend
 import com.truckbudget.app.ui.common.MoneyFormat
 import com.truckbudget.app.ui.common.PageMargin
 import com.truckbudget.app.ui.common.currentLocale
+import com.truckbudget.app.ui.ledger.dayLabel
 import com.truckbudget.app.ui.theme.Ledger
+import java.time.LocalDate
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -104,8 +109,9 @@ private fun maxLabels(size: BucketSize, period: DatePeriod): Int = when (size) {
  * worked out from `Long` values and formatted with [MoneyFormat.axis]. No money is computed
  * from the doubles; the column heights are only drawing.
  *
- * TalkBack cannot read a chart, so the strip is one node that says the total, the busiest
- * bucket and how many buckets had no spending.
+ * The line under the columns names the highest one and its amount. TalkBack cannot read a chart,
+ * so the strip is one node that says the same, and how many buckets up to [today] had no
+ * spending: days still to come are not days without spending.
  */
 @Composable
 internal fun TrendStrip(
@@ -113,6 +119,7 @@ internal fun TrendStrip(
     period: DatePeriod,
     periodLabel: String,
     currencyCode: String,
+    today: LocalDate,
     modifier: Modifier = Modifier,
 ) {
     val locale = currentLocale()
@@ -145,67 +152,81 @@ internal fun TrendStrip(
         CartesianValueFormatter { _, value, _ -> labels.getOrNull(value.roundToInt()).orEmpty() }
     }
     val spacing = labelSpacing(buckets.size, maxLabels(trend.size, period))
-    val description = trendDescription(trend, periodLabel, currencyCode)
+    val description = trendDescription(trend, periodLabel, currencyCode, today)
 
-    BoxWithConstraints(
-        modifier
-            .fillMaxWidth()
-            .padding(start = PageMargin - 4.dp, end = PageMargin, top = 12.dp)
-            .clearAndSetSemantics { contentDescription = description },
-    ) {
-        // Columns share the plot width: thin for a month of days, wider for a week or a year.
-        val slot: Dp = (maxWidth - AXIS_LABEL_ROOM) / buckets.size
-        val thickness = (slot * 0.6f).coerceIn(2.dp, 20.dp)
-        val column = rememberLineComponent(fill = Fill(ink), thickness = thickness, shape = RectangleShape)
-        val chart = rememberCartesianChart(
-            rememberColumnCartesianLayer(
-                columnProvider = remember(column) { ColumnCartesianLayer.ColumnProvider.series(column) },
-                groupSpacing = (slot - thickness).coerceAtLeast(1.dp),
-                rangeProvider = remember(topMinor) {
-                    // Vico's range is a Double; the round top comes from Long arithmetic above.
-                    CartesianLayerRangeProvider.fixed(minY = 0.0, maxY = topMinor.toDouble())
-                },
-            ),
-            startAxis = VerticalAxis.rememberStart(
-                line = null,
-                label = axisLabel,
-                valueFormatter = moneyFormatter,
-                tick = null,
-                guideline = rememberAxisGuidelineComponent(
-                    fill = Fill(Ledger.colors.rule),
-                    thickness = 1.dp,
-                    shape = RectangleShape,
+    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description }) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(start = PageMargin - 4.dp, end = PageMargin, top = 12.dp)) {
+            // Columns share the plot width: thin for a month of days, wider for a week or a year.
+            val slot: Dp = (maxWidth - AXIS_LABEL_ROOM) / buckets.size
+            val thickness = (slot * 0.6f).coerceIn(2.dp, 20.dp)
+            val column = rememberLineComponent(fill = Fill(ink), thickness = thickness, shape = RectangleShape)
+            val chart = rememberCartesianChart(
+                rememberColumnCartesianLayer(
+                    columnProvider = remember(column) { ColumnCartesianLayer.ColumnProvider.series(column) },
+                    groupSpacing = (slot - thickness).coerceAtLeast(1.dp),
+                    rangeProvider = remember(topMinor) {
+                        // Vico's range is a Double; the round top comes from Long arithmetic above.
+                        CartesianLayerRangeProvider.fixed(minY = 0.0, maxY = topMinor.toDouble())
+                    },
                 ),
-                itemPlacer = remember(stepMinor) { VerticalAxis.ItemPlacer.step({ stepMinor.toDouble() }) },
+                startAxis = VerticalAxis.rememberStart(
+                    line = null,
+                    label = axisLabel,
+                    valueFormatter = moneyFormatter,
+                    tick = null,
+                    guideline = rememberAxisGuidelineComponent(
+                        fill = Fill(Ledger.colors.rule),
+                        thickness = 1.dp,
+                        shape = RectangleShape,
+                    ),
+                    itemPlacer = remember(stepMinor) { VerticalAxis.ItemPlacer.step({ stepMinor.toDouble() }) },
+                ),
+                bottomAxis = HorizontalAxis.rememberBottom(
+                    line = rememberAxisLineComponent(fill = Fill(Ledger.colors.ruleStrong), thickness = 1.dp),
+                    label = bucketLabel,
+                    valueFormatter = bucketFormatter,
+                    tick = null,
+                    guideline = null,
+                    itemPlacer = remember(spacing) { HorizontalAxis.ItemPlacer.aligned(spacing = { spacing }) },
+                ),
+            )
+            CartesianChartHost(
+                chart = chart,
+                model = model,
+                scrollState = rememberVicoScrollState(scrollEnabled = false),
+                // Every column on the page at once: the strip never scrolls.
+                zoomState = rememberVicoZoomState(
+                    zoomEnabled = false,
+                    initialZoom = Zoom.Content,
+                    minZoom = Zoom.Content,
+                    maxZoom = Zoom.Content,
+                ),
+                modifier = Modifier.fillMaxWidth().height(128.dp),
+            )
+        }
+        val highest = trend.highest
+        val name = if (trend.size == BucketSize.DAY) {
+            dayLabel(highest.start.toEpochDay(), today.year, locale)
+        } else {
+            SpendingFormat.bucketSpoken(highest, trend.size, locale)
+        }
+        Text(
+            text = stringResource(
+                R.string.spending_trend_highest,
+                name,
+                MoneyFormat.unsigned(highest.totalMinor, currencyCode),
+                currencyCode,
             ),
-            bottomAxis = HorizontalAxis.rememberBottom(
-                line = rememberAxisLineComponent(fill = Fill(Ledger.colors.ruleStrong), thickness = 1.dp),
-                label = bucketLabel,
-                valueFormatter = bucketFormatter,
-                tick = null,
-                guideline = null,
-                itemPlacer = remember(spacing) { HorizontalAxis.ItemPlacer.aligned(spacing = { spacing }) },
-            ),
-        )
-        CartesianChartHost(
-            chart = chart,
-            model = model,
-            scrollState = rememberVicoScrollState(scrollEnabled = false),
-            // Every column on the page at once: the strip never scrolls.
-            zoomState = rememberVicoZoomState(
-                zoomEnabled = false,
-                initialZoom = Zoom.Content,
-                minZoom = Zoom.Content,
-                maxZoom = Zoom.Content,
-            ),
-            modifier = Modifier.fillMaxWidth().height(144.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = ink,
+            modifier = Modifier.padding(horizontal = PageMargin).padding(top = 4.dp),
         )
     }
 }
 
 /** The strip as TalkBack reads it. */
 @Composable
-private fun trendDescription(trend: SpendingTrend, periodLabel: String, currencyCode: String): String {
+private fun trendDescription(trend: SpendingTrend, periodLabel: String, currencyCode: String, today: LocalDate): String {
     val resources = LocalResources.current
     val locale = currentLocale()
     val unit = stringResource(
@@ -216,15 +237,25 @@ private fun trendDescription(trend: SpendingTrend, periodLabel: String, currency
             BucketSize.YEAR -> R.string.spending_trend_per_year
         },
     )
-    val busiest = trend.buckets.maxBy { it.totalMinor }
-    val empty = trend.buckets.count { it.totalMinor == 0L }
-    return resources.getQuantityString(
-        R.plurals.a11y_spending_trend,
-        empty,
+    val highest = trend.highest
+    val summary = stringResource(
+        R.string.a11y_spending_trend,
         unit,
         periodLabel,
-        MoneyFormat.spokenSigned(resources, busiest.totalMinor, currencyCode),
-        SpendingFormat.bucketSpoken(busiest, trend.size, locale),
+        SpendingFormat.bucketSpoken(highest, trend.size, locale),
+        MoneyFormat.spokenSigned(resources, highest.totalMinor, currencyCode),
+    )
+    val empty = trend.emptyBucketsUpTo(today)
+    if (empty == 0) return summary
+    val without = pluralStringResource(
+        when (trend.size) {
+            BucketSize.DAY -> R.plurals.a11y_spending_trend_empty_days
+            BucketSize.WEEK -> R.plurals.a11y_spending_trend_empty_weeks
+            BucketSize.MONTH -> R.plurals.a11y_spending_trend_empty_months
+            BucketSize.YEAR -> R.plurals.a11y_spending_trend_empty_years
+        },
+        empty,
         empty,
     )
+    return stringResource(R.string.a11y_spending_trend_with_empty, summary, without)
 }

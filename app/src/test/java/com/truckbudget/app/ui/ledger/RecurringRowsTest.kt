@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -50,6 +52,7 @@ class RecurringRowsTest {
                 snackbarHostState = SnackbarHostState(),
                 recurringActions = RecurringActions(
                     onWriteIn = { id, day -> calls += "write $id $day" },
+                    onChange = { id, day -> calls += "change $id $day" },
                     onSkip = { id, day -> calls += "skip $id $day" },
                     onStop = { id -> calls += "stop $id" },
                 ),
@@ -62,11 +65,11 @@ class RecurringRowsTest {
         show()
         val (first, second) = state.due
 
-        composeRule.onNodeWithContentDescription("Write in Utility bills").performClick()
+        composeRule.onNodeWithContentDescription("Write in $UTILITY").performClick()
         // The next line has slid under the finger: the second half of a double tap does nothing.
-        composeRule.onNodeWithContentDescription("Write in Transfer → Holiday fund").performClick()
+        composeRule.onNodeWithContentDescription("Write in $TRANSFER").performClick()
         ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
-        composeRule.onNodeWithContentDescription("Skip Transfer → Holiday fund").performClick()
+        composeRule.onNodeWithContentDescription("Skip $TRANSFER").performClick()
 
         composeRule.runOnIdle {
             assertEquals(listOf("write ${first.id} ${first.nextEpochDay}", "skip ${second.id} ${second.nextEpochDay}"), calls)
@@ -74,25 +77,43 @@ class RecurringRowsTest {
     }
 
     @Test
+    fun tappingTheEntry_opensItToBeChanged_andSoDoesWriteIn_forATransferBetweenCurrencies() {
+        val (first, second) = SyntheticFixtures.ledgerDue.due
+        val abroad = second.copy(entry = second.entry.copy(targetCurrencyCode = "USD", targetAmountMinor = 27_00))
+        state = state.copy(due = listOf(first, abroad))
+        show()
+
+        composeRule.onNode(hasClickAction() and hasContentDescription("Electricity", substring = true) and hasContentDescription("Due", substring = true))
+            .performClick()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        composeRule.onNodeWithContentDescription("Write in $TRANSFER").performClick()
+
+        composeRule.runOnIdle {
+            assertEquals(listOf("change ${first.id} ${first.nextEpochDay}", "change ${abroad.id} ${abroad.nextEpochDay}"), calls)
+        }
+    }
+
+    @Test
     fun anEntryThatComesDue_whileTheLedgerIsAtTheTop_comesIntoView() {
         state = SyntheticFixtures.ledger
         show()
-        composeRule.onNodeWithContentDescription("Write in Utility bills").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Write in $UTILITY").assertDoesNotExist()
 
         composeRule.runOnIdle { state = SyntheticFixtures.ledgerDue }
 
         composeRule.onNodeWithContentDescription("Due").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Write in Utility bills").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Write in $UTILITY").assertIsDisplayed()
     }
 
     @Test
     fun theSlip_listsEveryRepeatingEntry_andClosesForGoodWhenTheLastOneStops() {
         show()
         composeRule.onNodeWithContentDescription("Repeating entries").performClick()
-        composeRule.onNodeWithContentDescription("Stop repeating Salary").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Stop repeating $SALARY").performScrollTo().performClick()
+        composeRule.onNodeWithText("Salary · 2,450.00 EUR · Every month").assertExists()
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.runOnIdle { assertEquals(emptyList<String>(), calls) }
-        composeRule.onNodeWithContentDescription("Stop repeating Salary").performClick()
+        composeRule.onNodeWithContentDescription("Stop repeating $SALARY").performClick()
         composeRule.onNodeWithText("Stop").performClick()
         composeRule.runOnIdle { assertEquals(listOf("stop 3"), calls) }
 
@@ -104,5 +125,11 @@ class RecurringRowsTest {
         composeRule.runOnIdle { state = SyntheticFixtures.ledgerDue }
         composeRule.onNodeWithText("Done").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Repeating entries").assertIsDisplayed()
+    }
+
+    private companion object {
+        const val UTILITY = "Utility bills, Electricity, 64.20 euros"
+        const val TRANSFER = "Transfer → Holiday fund, 25.00 euros"
+        const val SALARY = "Salary, 2,450.00 euros"
     }
 }

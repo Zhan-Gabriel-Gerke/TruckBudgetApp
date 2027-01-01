@@ -46,6 +46,21 @@ class RecurrenceScheduleTest {
     }
 
     @Test
+    fun datesWaiting_countsEveryDueDateUpToToday() {
+        fun waiting(frequency: RepeatFrequency, anchor: String, next: String, today: String) =
+            RecurrenceSchedule.datesWaiting(frequency, day(anchor), day(next), day(today))
+
+        assertEquals(0, waiting(WEEKLY, "2026-12-05", "2026-12-12", "2026-12-11"))
+        assertEquals(1, waiting(WEEKLY, "2026-12-05", "2026-12-12", "2026-12-18"))
+        assertEquals(2, waiting(WEEKLY, "2026-12-05", "2026-12-12", "2026-12-19"))
+        // The 31st falls on the last day of short months.
+        assertEquals(1, waiting(MONTHLY, "2026-12-31", "2027-01-31", "2027-02-27"))
+        assertEquals(2, waiting(MONTHLY, "2026-12-31", "2027-01-31", "2027-02-28"))
+        assertEquals(2, waiting(MONTHLY, "2026-12-31", "2027-01-31", "2027-03-30"))
+        assertEquals(13, waiting(MONTHLY, "2026-12-31", "2027-01-31", "2028-01-31"))
+    }
+
+    @Test
     fun isDueDate_isTrueOnlyForDatesOfTheSchedule_afterTheAnchor() {
         val anchor = day("2026-12-31")
         assertTrue(RecurrenceSchedule.isDueDate(MONTHLY, anchor, day("2027-02-28")))

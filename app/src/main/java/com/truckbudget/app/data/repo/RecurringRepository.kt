@@ -54,19 +54,30 @@ class RecurringRepository @Inject constructor(
     }
 
     /**
+     * The entry rule [ruleId] would write for [dueEpochDay], not saved, or `null` if that date is
+     * no longer the rule's next one.
+     */
+    suspend fun dueEntry(ruleId: Long, dueEpochDay: Long): Transaction? = dueRule(ruleId, dueEpochDay)?.dueEntry()
+
+    /**
      * Writes the entry of rule [ruleId] due on [dueEpochDay], dated that day, and moves the rule
-     * to its next due date. Does nothing if that date is no longer the rule's next one, so a
-     * second tap never writes the entry twice.
+     * to its next due date. [draft] is written instead when the person changed this one entry;
+     * the rule itself stays as it was. Does nothing if that date is no longer the rule's next
+     * one, so a second tap never writes the entry twice.
      *
-     * @return The id of the new transaction, or `null` if there was nothing to write.
+     * @return The new transaction as stored, or `null` if there was nothing to write.
      * @throws InvalidTransactionException If the entry is refused, for example because its
      *   account has been archived; the rule then stays due.
      */
-    suspend fun writeDue(ruleId: Long, dueEpochDay: Long): Long? = database.withTransaction {
+    suspend fun writeDue(
+        ruleId: Long,
+        dueEpochDay: Long,
+        draft: Transaction? = null,
+    ): Transaction? = database.withTransaction {
         val rule = dueRule(ruleId, dueEpochDay) ?: return@withTransaction null
-        val id = transactionRepository.insert(rule.dueEntry())
+        val id = transactionRepository.insert(draft ?: rule.dueEntry())
         advance(rule)
-        id
+        checkNotNull(transactionRepository.getById(id))
     }
 
     /** Moves the rule past [dueEpochDay] without writing an entry. @return `false` if it already had. */
@@ -76,14 +87,33 @@ class RecurringRepository @Inject constructor(
         true
     }
 
+    /**
+     * Takes back the last [writeDue] or [skipDue] of rule [ruleId]: [dueEpochDay] is due again, and
+     * [written], the entry it wrote, is deleted (an entry already deleted is no obstacle).
+     *
+     * @return `false`, with nothing changed, if the rule has been stopped or has moved on since,
+     *   or if the entry is not as it was [written]: corrected meanwhile, or another one after a
+     *   backup was restored.
+     */
+    suspend fun undoDue(ruleId: Long, dueEpochDay: Long, written: Transaction?): Boolean = database.withTransaction {
+        val rule = ruleDao.getById(ruleId)?.toDomain() ?: return@withTransaction false
+        if (dueEpochDay < rule.anchorEpochDay || rule.nextEpochDay != rule.after(dueEpochDay)) return@withTransaction false
+        if (written != null) {
+            val stored = transactionRepository.getById(written.id)
+            if (stored != null && stored != written) return@withTransaction false
+            transactionRepository.deleteById(written.id)
+        }
+        ruleDao.setNext(rule.id, dueEpochDay)
+        true
+    }
+
     /** Deletes the rule; the entries it led to stay. @return `true` if there was one. */
     suspend fun stop(ruleId: Long): Boolean = ruleDao.deleteById(ruleId) > 0
 
     private suspend fun dueRule(ruleId: Long, dueEpochDay: Long): RecurringRule? =
         ruleDao.getById(ruleId)?.toDomain()?.takeIf { it.nextEpochDay == dueEpochDay }
 
-    private suspend fun advance(rule: RecurringRule) = ruleDao.setNext(
-        id = rule.id,
-        nextEpochDay = RecurrenceSchedule.nextAfter(rule.frequency, rule.anchorEpochDay, rule.nextEpochDay),
-    )
+    private suspend fun advance(rule: RecurringRule) = ruleDao.setNext(rule.id, rule.after(rule.nextEpochDay))
+
+    private fun RecurringRule.after(epochDay: Long) = RecurrenceSchedule.nextAfter(frequency, anchorEpochDay, epochDay)
 }

@@ -417,6 +417,66 @@ class TransactionSheetViewModelTest {
     }
 
     @Test
+    fun aDueEntry_opensFilledIn_andSavingItChanged_leavesTheRuleAsItWas() = runTest {
+        subscribe()
+        recurring.insertRepeating(
+            Transaction(
+                type = TransactionType.TRANSFER,
+                amountMinor = 100_00,
+                accountId = eur,
+                targetAccountId = usd,
+                targetAmountMinor = 108_00,
+                dateEpochDay = day(2026, 11, 12),
+            ),
+            RepeatFrequency.MONTHLY,
+        )
+        val rule = recurring.observeAll().first().single().rule
+        val due = day(2026, 12, 12)
+
+        vm.openDue(rule.id, due)
+        val open = awaitState { it.isDue && !it.isLoading && it.targetAccounts.isNotEmpty() }
+        assertTrue(open.needsTargetAmount)
+        assertEquals(listOf("100.00", "108.00"), listOf(open.amountInput, open.targetAmountInput))
+        assertEquals(due, open.dateEpochDay)
+        assertNull(open.editingId)
+
+        vm.onTargetAmountChange("105.50")
+        vm.save()
+        val saved = awaitState { it.outcome != null }.outcome as SlipOutcome.Saved
+        assertTrue(saved.isDue)
+
+        assertEquals(105_50L, transactions.getById(saved.transactionId)!!.targetAmountMinor)
+        val after = recurring.observeAll().first().single().rule
+        assertEquals(108_00L, after.targetAmountMinor)
+        assertEquals(day(2027, 1, 12), after.nextEpochDay)
+        val offer = notices.dueUndo.value!!
+        assertEquals(listOf(due, saved.transactionId), listOf(offer.dueEpochDay, offer.written!!.id))
+
+        // The ledger drew it a moment ago, and it has been written in since.
+        vm.consumeOutcome()
+        vm.openDue(rule.id, due)
+        awaitState { it.outcome == SlipOutcome.EntryMissing && !it.isOpen }
+        assertEquals(2, storedFeed().size)
+    }
+
+    @Test
+    fun correctingAnEntryJustWrittenIn_endsTheOfferToTakeItBack() = runTest {
+        subscribe()
+        val id = transactions.insert(
+            Transaction(type = TransactionType.EXPENSE, amountMinor = 5_00, accountId = eur, categoryId = GROCERIES, dateEpochDay = day(2026, 12, 8)),
+        )
+        notices.offerDueUndo(1, day(2026, 12, 8), transactions.getById(id), "Groceries", null)
+        vm.openEdit(id)
+        awaitState { it.editingId == id && !it.isLoading && it.accounts.size == 4 }
+
+        vm.onAmountChange("6.00")
+        vm.save()
+        awaitState { it.outcome is SlipOutcome.Saved }
+
+        assertNull(notices.dueUndo.value)
+    }
+
+    @Test
     fun aSaveOrDeleteJustBeforeLeavingThePage_stillFinishes() = runTest {
         subscribe()
         val saving = openNew()

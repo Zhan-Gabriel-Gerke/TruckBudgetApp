@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +42,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.truckbudget.app.ui.theme.Ledger
@@ -86,7 +94,10 @@ fun InkStampFab(
 
 /**
  * A ruled tab: Material's filter chip cut square, outlined in rule-green and filled with the
- * tab colour when chosen.
+ * tab colour when chosen. It is drawn 40dp tall in a 48dp slot, so wrapped tabs need no space of
+ * their own between lines. [role] is what TalkBack calls it: one of several to choose from, or
+ * [Role.Checkbox] where several can be on, or [Role.Button] where it opens something.
+ * [compact] has narrower sides, for a line of many tabs.
  */
 @Composable
 fun RuledTab(
@@ -96,12 +107,18 @@ fun RuledTab(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    role: Role = Role.RadioButton,
+    compact: Boolean = false,
 ) {
     FilterChip(
         selected = selected,
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(40.dp),
+        // The outermost semantics win over the chip's own checkbox role.
+        modifier = modifier
+            .semantics { this.role = role }
+            .minimumInteractiveComponentSize()
+            .height(40.dp),
         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = icon?.let {
             { Icon(it, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
@@ -123,7 +140,21 @@ fun RuledTab(
             borderWidth = 1.dp,
             selectedBorderWidth = 1.dp,
         ),
+        contentPadding = if (compact) PaddingValues(horizontal = 4.dp) else FilterChipDefaults.ContentPadding,
     )
+}
+
+/**
+ * Ruled tabs, wrapped over as many lines as they need. With [singleChoice] they are announced as
+ * one group to pick one from.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RuledTabRow(modifier: Modifier = Modifier, singleChoice: Boolean = true, content: @Composable () -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth().then(if (singleChoice) Modifier.selectableGroup() else Modifier),
+    ) { content() }
 }
 
 /** The slip's grip: a short square rule instead of the rounded pill. */

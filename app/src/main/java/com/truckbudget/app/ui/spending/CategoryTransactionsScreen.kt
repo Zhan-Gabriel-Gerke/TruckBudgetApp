@@ -49,6 +49,7 @@ import com.truckbudget.app.ui.common.EmptyPage
 import com.truckbudget.app.ui.common.FitWidth
 import com.truckbudget.app.ui.common.MoneyFormat
 import com.truckbudget.app.ui.common.RollingFigures
+import com.truckbudget.app.ui.common.columnStartRule
 import com.truckbudget.app.ui.common.currentLocale
 import com.truckbudget.app.ui.ledger.DayHead
 import com.truckbudget.app.ui.ledger.EntryLine
@@ -222,7 +223,7 @@ private fun DrillHead(page: CategoryTransactionsPage, periodLabel: String) {
         Column(
             Modifier
                 .weight(1f)
-                .drawBehind { drawLine(rule, Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx()) }
+                .columnStartRule(rule)
                 .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
             horizontalAlignment = Alignment.End,
         ) {

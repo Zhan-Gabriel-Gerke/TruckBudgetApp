@@ -71,7 +71,11 @@ import com.truckbudget.app.ui.common.InkStampFab
 import com.truckbudget.app.ui.common.MoneyFormat
 import com.truckbudget.app.ui.common.PageMargin
 import com.truckbudget.app.ui.common.RollingFigures
+import com.truckbudget.app.ui.common.PeriodAction
+import com.truckbudget.app.ui.common.PeriodBar
 import com.truckbudget.app.ui.common.RuledTab
+import com.truckbudget.app.ui.common.RuledTabRow
+import com.truckbudget.app.ui.common.columnStartRule
 import com.truckbudget.app.ui.common.currentLocale
 import com.truckbudget.app.ui.theme.Ledger
 import java.time.YearMonth
@@ -276,50 +280,22 @@ private fun SpendingLink(monthLabel: String, currencyCode: String, onClick: () -
 
 @Composable
 private fun MonthBar(monthLabel: String, isCurrentMonth: Boolean, actions: BudgetsActions) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = actions.onPreviousMonth) {
-            Icon(
-                Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                contentDescription = stringResource(R.string.budgets_month_previous),
-            )
-        }
-        Text(
-            text = monthLabel,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(min = 132.dp).semantics { heading() },
-        )
-        IconButton(onClick = actions.onNextMonth) {
-            Icon(
-                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = stringResource(R.string.budgets_month_next),
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        if (!isCurrentMonth) {
-            TextButton(
-                onClick = actions.onCurrentMonth,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.budgets_month_current)) }
-        }
-    }
+    PeriodBar(
+        label = monthLabel,
+        previous = PeriodAction(stringResource(R.string.budgets_month_previous), actions.onPreviousMonth),
+        next = PeriodAction(stringResource(R.string.budgets_month_next), actions.onNextMonth),
+        back = if (isCurrentMonth) {
+            null
+        } else {
+            PeriodAction(stringResource(R.string.budgets_month_current), actions.onCurrentMonth)
+        },
+        modifier = Modifier.padding(bottom = 4.dp),
+    )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CurrencyTabs(currencies: List<String>, selected: String, onSelect: (String) -> Unit) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = PageMargin).padding(bottom = 8.dp),
-    ) {
+    RuledTabRow(Modifier.padding(horizontal = PageMargin).padding(bottom = 4.dp)) {
         currencies.forEach { code ->
             val description = stringResource(R.string.budgets_currency_show, code)
             RuledTab(
@@ -365,9 +341,7 @@ private fun MonthHead(page: BudgetsPage, currencyCode: String) {
                     isOver = isOver,
                     modifier = Modifier
                         .weight(1f)
-                        .drawBehind {
-                            if (index > 0) drawLine(rule, Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx())
-                        },
+                        .then(if (index > 0) Modifier.columnStartRule(rule) else Modifier),
                 )
             }
             // A lone Spent column keeps the head's column width instead of stretching across it.
@@ -415,6 +389,7 @@ private fun HeadColumn(label: String, minor: Long, currencyCode: String, isOver:
         ColumnHead(
             text = label,
             color = if (isOver) Ledger.colors.moneyOut else Ledger.colors.ruleStrong,
+            shrinks = true,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(6.dp))
@@ -560,7 +535,7 @@ private fun BudgetLineRow(line: BudgetLine, currencyCode: String, moneyWidth: Dp
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = if (line.isOverBudget) FontWeight.Medium else null,
                 color = if (line.isOverBudget) red else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

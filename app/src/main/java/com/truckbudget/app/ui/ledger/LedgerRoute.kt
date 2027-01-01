@@ -2,6 +2,7 @@ package com.truckbudget.app.ui.ledger
 
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,8 +25,15 @@ fun LedgerRoute(
     val snackbarHostState = remember { SnackbarHostState() }
     var ruleInId by rememberSaveable { mutableStateOf<Long?>(null) }
 
+    // An entry written in from the Due section rules in where it stands, without scrolling: the
+    // rest of the due entries stay under the finger.
+    var writtenInId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(state.dueUndo?.key) { writtenInId = state.dueUndo?.written?.id }
+
     LedgerScreen(
         state = state,
+        writtenInId = writtenInId,
+        onWrittenInFinished = { writtenInId = null },
         ruleInId = ruleInId,
         onRuleInFinished = { ruleInId = null },
         onAddEntry = sheetViewModel::openNew,
@@ -33,9 +41,10 @@ fun LedgerRoute(
         onOpenFirstAccount = onOpenFirstAccount,
         snackbarHostState = snackbarHostState,
         modifier = modifier,
-        recurringActions = remember(ledgerViewModel) {
+        recurringActions = remember(ledgerViewModel, sheetViewModel) {
             RecurringActions(
                 onWriteIn = ledgerViewModel::writeDue,
+                onChange = sheetViewModel::openDue,
                 onSkip = ledgerViewModel::skipDue,
                 onStop = ledgerViewModel::stopRepeating,
             )
@@ -66,5 +75,8 @@ fun LedgerRoute(
         onDismissUndo = ledgerViewModel::dismissUndo,
         onConsumeMessage = ledgerViewModel::consumeMessage,
         onSaved = { ruleInId = it },
+        dueUndo = state.dueUndo,
+        onUndoDue = ledgerViewModel::undoDue,
+        onDismissDueUndo = ledgerViewModel::dismissDueUndo,
     )
 }

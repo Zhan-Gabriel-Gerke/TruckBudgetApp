@@ -249,6 +249,8 @@ object SyntheticFixtures {
 
     val sheetRepeat = sheetTransferFx.copy(targetAccountId = 4, targetAmountInput = "", repeat = RepeatFrequency.MONTHLY)
 
+    val sheetDue = sheetExpense.copy(isDue = true, categoryId = 5, amountInput = "64.20", note = "Electricity")
+
     val sheetError = sheetExpense.copy(
         amountInput = "12.345",
         amountError = MoneyParseError.TOO_MANY_DECIMALS,
@@ -311,6 +313,8 @@ object SyntheticFixtures {
     )
 
     /** November: over in total, so the head's last column reads Over in red. */
+    val budgetsPastMonth = budgets.copy(page = budgets.page.copy(month = YearMonth.of(2026, 11)))
+
     val budgetsOver = BudgetsUiState(
         isLoading = false,
         page = budgetsPage(
@@ -417,6 +421,15 @@ object SyntheticFixtures {
     val spendingMonth = SpendingUiState(
         isLoading = false,
         page = spendingPage(DatePeriod.Month(december), decemberRows),
+    )
+
+    /** A month gone by: its bar also offers the way back to this month. */
+    val spendingPastMonth = SpendingUiState(
+        isLoading = false,
+        page = spendingPage(
+            DatePeriod.Month(YearMonth.of(2026, 11)),
+            listOf(daily(5, LocalDate.of(2026, 11, 2), 149_00), daily(1, LocalDate.of(2026, 11, 18), 96_10, 3)),
+        ),
     )
 
     /** The week of 7 December: daily columns named by weekday; no budget flags outside a month. */

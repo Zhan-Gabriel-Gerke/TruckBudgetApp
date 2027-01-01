@@ -242,7 +242,8 @@ private fun NavLabel(text: String) {
         style = style.merge(color = LocalContentColor.current),
         maxLines = 1,
         autoSize = TextAutoSize.StepBased(
-            minFontSize = 9.sp,
+            // In dp, so that the smallest size does not grow with the font scale.
+            minFontSize = with(LocalDensity.current) { 9.dp.toSp() },
             maxFontSize = style.fontSize,
             stepSize = 0.25.sp,
         ),

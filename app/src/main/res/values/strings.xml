@@ -81,16 +81,26 @@
     <string name="repeat_stop_title">Stop repeating %1$s?</string>
     <string name="repeat_stop_body">It won\'t come due again. Entries already in the ledger stay.</string>
     <string name="repeat_stop_confirm">Stop</string>
+    <string name="repeat_stop_entry">%1$s · %2$s %3$s · %4$s</string>
+    <string name="repeat_change_help">To change one for good, stop it and write a new entry that repeats.</string>
+    <string name="repeat_written_in">Written in on %1$s: %2$s</string>
+    <string name="repeat_skipped">Skipped %1$s: %2$s</string>
+    <plurals name="repeat_dates_waiting">
+        <item quantity="one">%d date waiting</item>
+        <item quantity="other">%d dates waiting</item>
+    </plurals>
+    <string name="a11y_repeat_change">Change before writing in</string>
     <string name="repeat_write_in_failed">The entry was not written in. Try again.</string>
     <string name="repeat_write_in_failed_account_archived">Not written in: its account is archived. Restore the account, or stop the repeat.</string>
     <string name="repeat_write_in_failed_category_archived">Not written in: its category is archived. Skip it, or stop the repeat.</string>
     <string name="repeat_change_failed">The repeating entry was not changed. Try again.</string>
-    <string name="a11y_repeat_line">%1$s, %2$s</string>
     <string name="a11y_repeat_write_in">Write in %1$s</string>
     <string name="a11y_repeat_skip">Skip %1$s</string>
     <string name="a11y_repeat_stop">Stop repeating %1$s</string>
     <string name="action_done">Done</string>
     <string name="slip_title_new">New entry</string>
+    <string name="slip_title_due">Due entry</string>
+    <string name="slip_due_help">Changes count for this entry only. The repeating entry stays as it was.</string>
     <string name="slip_title_edit">Edit entry</string>
     <string name="mode_income">Income</string>
     <string name="mode_expense">Expense</string>
@@ -270,7 +280,11 @@
     <string name="spending_trend_per_year">per year</string>
     <string name="spending_section_categories">By category</string>
     <string name="spending_line_over">Over budget by %1$s %2$s</string>
+    <string name="spending_trend_highest">Highest: %1$s, %2$s\u00a0%3$s</string>
     <string name="spending_export">Export this period as CSV</string>
+    <string name="spending_export_title">Export to a CSV file</string>
+    <string name="spending_export_body">The file holds every %1$s entry of this period (%2$s): expenses, income and transfers. This page adds up only the expenses.</string>
+    <string name="spending_export_confirm">Choose a place</string>
     <plurals name="spending_export_written">
         <item quantity="one">%d entry written to the CSV file</item>
         <item quantity="other">%d entries written to the CSV file</item>
@@ -287,9 +301,23 @@
     <string name="a11y_spending_line_over">%1$s, %2$s, %3$s of spending, %4$s, over budget by %5$s</string>
     <string name="a11y_spending_open_category">Show entries</string>
     <string name="a11y_spending_drill_head">%1$s, spent %2$s, %3$s</string>
-    <plurals name="a11y_spending_trend">
-        <item quantity="one">Spending %1$s, %2$s. Highest: %4$s, %3$s. %5$d without spending.</item>
-        <item quantity="other">Spending %1$s, %2$s. Highest: %4$s, %3$s. %5$d without spending.</item>
+    <string name="a11y_spending_trend">Spending %1$s, %2$s. Highest: %3$s, %4$s.</string>
+    <string name="a11y_spending_trend_with_empty">%1$s %2$s.</string>
+    <plurals name="a11y_spending_trend_empty_days">
+        <item quantity="one">%d day without spending</item>
+        <item quantity="other">%d days without spending</item>
+    </plurals>
+    <plurals name="a11y_spending_trend_empty_weeks">
+        <item quantity="one">%d week without spending</item>
+        <item quantity="other">%d weeks without spending</item>
+    </plurals>
+    <plurals name="a11y_spending_trend_empty_months">
+        <item quantity="one">%d month without spending</item>
+        <item quantity="other">%d months without spending</item>
+    </plurals>
+    <plurals name="a11y_spending_trend_empty_years">
+        <item quantity="one">%d year without spending</item>
+        <item quantity="other">%d years without spending</item>
     </plurals>
 
     <!-- Settings, privacy and backup -->

@@ -70,7 +70,7 @@ class RecurringRepositoryTest {
 
         val written = recurring.writeDue(rule().id, due)!!
 
-        val entry = transactions.getById(written)!!
+        val entry = transactions.getById(written.id)!!
         assertEquals(day(2027, 1, 31), entry.dateEpochDay)
         assertEquals(9_99L, entry.amountMinor)
         assertEquals("Music", entry.note)
@@ -96,10 +96,74 @@ class RecurringRepositoryTest {
     }
 
     @Test
+    fun aDueEntryCanBeChanged_withoutChangingTheRule() = runTest {
+        recurring.insertRepeating(expense(eur, 9_99, date = day(2026, 12, 31)).copy(note = "Music"), RepeatFrequency.MONTHLY)
+        val due = rule().nextEpochDay
+        val entry = recurring.dueEntry(rule().id, due)!!
+        assertEquals(1, feed().size)
+
+        val written = recurring.writeDue(rule().id, due, entry.copy(amountMinor = 11_99, dateEpochDay = due + 1))!!
+
+        assertEquals(11_99L, written.amountMinor)
+        assertEquals(due + 1, written.dateEpochDay)
+        assertEquals(9_99L, rule().amountMinor)
+        assertEquals(day(2027, 2, 28), rule().nextEpochDay)
+        assertNull(recurring.dueEntry(rule().id, due))
+    }
+
+    @Test
+    fun undoingWriteInAndSkip_makesTheDateDueAgain_once() = runTest {
+        recurring.insertRepeating(expense(eur, 9_99, date = day(2026, 12, 31)), RepeatFrequency.MONTHLY)
+        val id = rule().id
+        val due = rule().nextEpochDay
+
+        val written = recurring.writeDue(id, due)!!
+        assertTrue(recurring.undoDue(id, due, written))
+        assertEquals(due, rule().nextEpochDay)
+        assertEquals(1, feed().size)
+        assertFalse(recurring.undoDue(id, due, written))
+
+        assertTrue(recurring.skipDue(id, due))
+        assertTrue(recurring.undoDue(id, due, null))
+        assertEquals(due, rule().nextEpochDay)
+        assertEquals(1, feed().size)
+    }
+
+    @Test
+    fun undo_isRefused_onceTheRuleMovedOnOrStopped_orTheIdIsAnotherEntry() = runTest {
+        recurring.insertRepeating(expense(eur, 5_00, date = day(2026, 12, 1)), RepeatFrequency.WEEKLY)
+        val id = rule().id
+        val first = recurring.writeDue(id, day(2026, 12, 8))!!
+
+        assertFalse(recurring.undoDue(id, day(2026, 12, 8), first.copy(createdAtUtc = first.createdAtUtc + 1)))
+        assertEquals(2, feed().size)
+
+        recurring.skipDue(id, day(2026, 12, 15))
+        assertFalse(recurring.undoDue(id, day(2026, 12, 8), first))
+        assertEquals(day(2026, 12, 22), rule().nextEpochDay)
+
+        recurring.stop(id)
+        assertFalse(recurring.undoDue(id, day(2026, 12, 15), null))
+        assertEquals(2, feed().size)
+    }
+
+    @Test
+    fun undo_neverDeletesAnEntryThatWasCorrectedSince() = runTest {
+        recurring.insertRepeating(expense(eur, 5_00, date = day(2026, 12, 1)), RepeatFrequency.WEEKLY)
+        val written = recurring.writeDue(rule().id, day(2026, 12, 8))!!
+        transactions.update(written.copy(amountMinor = 6_00))
+
+        assertFalse(recurring.undoDue(rule().id, day(2026, 12, 8), written))
+
+        assertEquals(6_00L, transactions.getById(written.id)!!.amountMinor)
+        assertEquals(day(2026, 12, 15), rule().nextEpochDay)
+    }
+
+    @Test
     fun aTransferBetweenCurrencies_repeatsBothAmounts() = runTest {
         recurring.insertRepeating(transfer(eur, usd, 100_00, 108_00, day(2026, 12, 1)), RepeatFrequency.MONTHLY)
 
-        val entry = transactions.getById(recurring.writeDue(rule().id, day(2027, 1, 1))!!)!!
+        val entry = recurring.writeDue(rule().id, day(2027, 1, 1))!!
 
         assertEquals(usd, entry.targetAccountId)
         assertEquals(108_00L, entry.targetAmountMinor)

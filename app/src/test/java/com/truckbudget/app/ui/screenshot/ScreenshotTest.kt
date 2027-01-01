@@ -1,5 +1,10 @@
 package com.truckbudget.app.ui.screenshot
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertAny
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -34,6 +39,8 @@ import com.truckbudget.app.ui.transaction.SlipActions
 import com.truckbudget.app.ui.transaction.TransactionSheetUiState
 import com.truckbudget.app.ui.transaction.TransactionSlip
 import com.truckbudget.app.ui.transaction.TransactionSlipSave
+import com.truckbudget.app.ui.common.RangePickerDialog
+import java.time.LocalDate
 import java.util.Locale
 import java.util.TimeZone
 import org.junit.Before
@@ -41,6 +48,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.text.TextLayoutResult
@@ -208,6 +216,9 @@ class ScreenshotTest {
 
     @Test
     fun sheetTransferBetweenCurrencies() = sheet(SyntheticFixtures.sheetTransferFx, "phone-sheet-transfer-fx.png")
+
+    @Test
+    fun sheetDue() = sheet(SyntheticFixtures.sheetDue, "phone-sheet-due.png")
 
     @Test
     fun sheetInvalidAmount() = sheet(SyntheticFixtures.sheetError, "phone-sheet-error.png")
@@ -418,16 +429,91 @@ class ScreenshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage(reviewFile("phone360-nav-font130.png"))
+        assertNavigationLabelsAreWhole()
+    }
+
+    private fun assertNavigationLabelsAreWhole() {
         listOf("Ledger", "Accounts", "Budgets", "Spending", "Settings").forEach { label ->
-            val node = composeRule
-                .onNode(hasText(label) and hasAnyAncestor(isSelectable()), useUnmergedTree = true)
-                .assertIsDisplayed()
-                .fetchSemanticsNode()
-            val layouts = mutableListOf<TextLayoutResult>()
-            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-            val layout = layouts.single()
+            val layout = textLayout(hasText(label) and hasAnyAncestor(isSelectable()))
             assertEquals("$label must stay on one line", 1, layout.lineCount)
             assertFalse("$label must not be cut off", layout.hasVisualOverflow)
         }
+    }
+
+    private fun textLayout(matcher: SemanticsMatcher): TextLayoutResult {
+        val node = composeRule.onNode(matcher, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return layouts.single()
+    }
+
+    /** At Android's largest text on the narrowest phone, nothing the page is about may be cut. */
+    private fun assertMonthIsWhole() {
+        val layout = textLayout(hasText("November 2026"))
+        assertEquals("The month must stay on one line", 1, layout.lineCount)
+        // Centred text reports its whole line as its width, so the glyphs are measured instead.
+        val textWidth = layout.getLineRight(0) - layout.getLineLeft(0)
+        assertTrue("The month must not be cut off", textWidth <= layout.size.width + 1 && !layout.didOverflowHeight)
+        composeRule.onNode(hasText("This month")).assertIsDisplayed()
+        assertNavigationLabelsAreWhole()
+    }
+
+    @Test
+    @Config(qualifiers = NARROW_PHONE)
+    fun spendingFontScale200() {
+        spending(SyntheticFixtures.spendingPastMonth, "phone360-spending-font200.png", fontScale = 2f)
+        assertMonthIsWhole()
+    }
+
+    @Test
+    @Config(qualifiers = NARROW_PHONE)
+    fun budgetsFontScale200() {
+        budgets(SyntheticFixtures.budgetsPastMonth, "phone360-budgets-font200.png", fontScale = 2f)
+        assertMonthIsWhole()
+    }
+
+    @Test
+    @Config(qualifiers = NARROW_PHONE)
+    fun ledgerDueFontScale200() = ledger(SyntheticFixtures.ledgerDue, "phone360-ledger-due-font200.png", fontScale = 2f)
+
+    @Test
+    @Config(qualifiers = NARROW_PHONE)
+    fun ledgerSearchFontScale200() =
+        ledger(SyntheticFixtures.ledgerSearch, "phone360-ledger-search-font200.png", fontScale = 2f)
+
+    @Test
+    fun spendingPastMonth() = spending(SyntheticFixtures.spendingPastMonth, "phone-spending-past-month.png")
+
+    private fun dialog(file: String, themeMode: ThemeMode = ThemeMode.LIGHT, content: @Composable () -> Unit) {
+        composeRule.setContent { BudgetTrackerTheme(themeMode = themeMode, reduceMotion = true, content = content) }
+        if (file.contains("export")) {
+            composeRule.onNode(hasContentDescription("Export this period as CSV")).performClick()
+        } else if (file.contains("stop")) {
+            composeRule.onNode(hasContentDescription("Stop repeating Utility bills", substring = true)).performClick()
+        }
+        composeRule.onNode(isDialog()).captureRoboImage(reviewFile(file))
+    }
+
+    @Test
+    fun exportDialog() = dialog("phone-dialog-export.png") {
+        SpendingScreen(SyntheticFixtures.spendingMonth, SpendingActions())
+    }
+
+    @Test
+    fun stopRepeatingDialog() = dialog("phone-dialog-stop.png") {
+        val state = SyntheticFixtures.ledgerDue
+        Column { RepeatingSlip(state.repeating, state.currentYear, onStop = {}) }
+    }
+
+    @Test
+    fun rangePickerLight() = dialog("phone-dialog-range-light.png") { RangePicker() }
+
+    @Test
+    fun rangePickerDark() = dialog("phone-dialog-range-dark.png", ThemeMode.DARK) { RangePicker() }
+
+    @Composable
+    private fun RangePicker() {
+        val first = LocalDate.of(2026, 12, 7).toEpochDay()
+        RangePickerDialog(first, first + 9, onConfirm = { _, _ -> }, onDismiss = {})
     }
 }

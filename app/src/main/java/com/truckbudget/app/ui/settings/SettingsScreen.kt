@@ -72,6 +72,7 @@ import com.truckbudget.app.ui.common.ColumnHead
 import com.truckbudget.app.ui.common.HairlineRule
 import com.truckbudget.app.ui.common.PageMargin
 import com.truckbudget.app.ui.common.RuledTab
+import com.truckbudget.app.ui.common.RuledTabRow
 import com.truckbudget.app.ui.common.currentLocale
 import com.truckbudget.app.ui.common.messageRes
 import com.truckbudget.app.ui.theme.Ledger
@@ -186,10 +187,7 @@ private fun ThemeRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+        RuledTabRow {
             ThemeMode.entries.forEach { mode ->
                 RuledTab(
                     selected = selected == mode,

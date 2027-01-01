@@ -27,6 +27,22 @@ object RecurrenceSchedule {
         }
     }
 
+    /** How many due dates there are from the due date [nextEpochDay] up to [today], both included. */
+    fun datesWaiting(frequency: RepeatFrequency, anchorEpochDay: Long, nextEpochDay: Long, today: Long): Int {
+        if (nextEpochDay > today) return 0
+        return when (frequency) {
+            RepeatFrequency.WEEKLY -> ((today - nextEpochDay) / 7 + 1).toInt()
+            RepeatFrequency.MONTHLY -> {
+                val anchor = LocalDate.ofEpochDay(anchorEpochDay)
+                val date = LocalDate.ofEpochDay(today)
+                fun monthsTo(day: LocalDate) = ChronoUnit.MONTHS.between(YearMonth.from(anchor), YearMonth.from(day))
+                val inThisMonth = anchor.plusMonths(monthsTo(date))
+                val months = monthsTo(date) - monthsTo(LocalDate.ofEpochDay(nextEpochDay))
+                (months + if (inThisMonth.isAfter(date)) 0 else 1).toInt()
+            }
+        }
+    }
+
     /** Whether [epochDay] is one of the due dates, the first of which follows the anchor. */
     fun isDueDate(frequency: RepeatFrequency, anchorEpochDay: Long, epochDay: Long): Boolean = try {
         epochDay > anchorEpochDay && nextAfter(frequency, anchorEpochDay, epochDay - 1) == epochDay

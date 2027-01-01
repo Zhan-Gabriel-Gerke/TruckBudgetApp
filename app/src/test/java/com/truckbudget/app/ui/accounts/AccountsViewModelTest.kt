@@ -1,6 +1,7 @@
 package com.truckbudget.app.ui.accounts
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.lifecycle.SavedStateHandle
 import com.truckbudget.app.data.db.AccountBalanceQueryTest.Companion.account
 import com.truckbudget.app.data.db.AccountBalanceQueryTest.Companion.expense
 import com.truckbudget.app.data.db.AppDatabase
@@ -18,7 +19,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -64,8 +67,11 @@ class AccountsViewModelTest {
         )
         accounts = AccountRepository(db, clock)
         transactions = TransactionRepository(db, clock)
-        vm = mainDispatcher.track(AccountsViewModel(accounts, preferences))
+        vm = viewModel(SavedStateHandle())
     }
+
+    private fun viewModel(handle: SavedStateHandle) =
+        mainDispatcher.track(AccountsViewModel(handle, accounts, preferences))
 
     @After
     fun tearDown() {
@@ -80,6 +86,28 @@ class AccountsViewModelTest {
 
     private suspend fun awaitState(predicate: (AccountsUiState) -> Boolean) =
         vm.uiState.awaitValue(predicate = predicate)
+
+    @Test
+    fun theFormOpenedOnArrival_doesNotOpenAgain_afterAnUnlockOrARestart() = runTest {
+        val handle = SavedStateHandle()
+        vm = viewModel(handle)
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        vm.startCreateOnArrival()
+        vm.uiState.awaitValue { it.editor != null }
+        vm.onNameChange("Draft")
+
+        // Unlocking composes the page again, and it asks again.
+        vm.startCreateOnArrival()
+        assertEquals("Draft", vm.uiState.awaitValue { it.editor?.name == "Draft" }.editor!!.name)
+        vm.dismissEditor()
+        vm.startCreateOnArrival()
+        val restarted = viewModel(handle)
+        backgroundScope.launch(mainDispatcher.dispatcher) { restarted.uiState.collect {} }
+        restarted.startCreateOnArrival()
+        withContext(Dispatchers.Default) { delay(200) }
+        assertNull(vm.uiState.awaitValue { it.editor == null }.editor)
+        assertNull(restarted.uiState.awaitValue { !it.isLoading }.editor)
+    }
 
     @Test
     fun startCreate_preselectsTheDefaultCurrency() = runTest {

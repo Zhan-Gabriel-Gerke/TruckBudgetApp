@@ -65,6 +65,7 @@ import com.truckbudget.app.ui.common.InkStampFab
 import com.truckbudget.app.ui.common.MoneyFormat
 import com.truckbudget.app.ui.common.PageMargin
 import com.truckbudget.app.ui.common.RollingFigures
+import com.truckbudget.app.ui.common.columnStartRule
 import com.truckbudget.app.ui.theme.Ledger
 
 /**
@@ -90,7 +91,8 @@ private const val HEAD_SCROLL_COLUMNS = 3.25f
  * day. [ruleInId] names an entry that has just been written; it rules in, then
  * [onRuleInFinished] fires. While a search is open, its panel takes the place of the head and
  * only the entries found are ruled below; the back gesture returns to the whole ledger.
- * Repeating entries that have come due wait above the newest day.
+ * Repeating entries that have come due wait above the newest day; [writtenInId] is one of them
+ * just written in, which rules in without the page scrolling to it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,6 +108,8 @@ fun LedgerScreen(
     listState: LazyListState = rememberLazyListState(),
     searchActions: LedgerSearchActions = LedgerSearchActions(),
     recurringActions: RecurringActions = RecurringActions(),
+    writtenInId: Long? = null,
+    onWrittenInFinished: () -> Unit = {},
 ) {
     var showsRepeating by rememberSaveable { mutableStateOf(false) }
     // Without an active account the page only says how to open one.
@@ -203,6 +207,8 @@ fun LedgerScreen(
                             onEntryClick = onEntryClick,
                             listState = listState,
                             recurringActions = recurringActions,
+                            writtenInId = writtenInId,
+                            onWrittenInFinished = onWrittenInFinished,
                         )
                     }
                 }
@@ -254,11 +260,7 @@ private fun LedgerHead(accounts: List<HeadAccount>) {
                     account = account,
                     modifier = Modifier
                         .width(columnWidth)
-                        .drawBehind {
-                            if (index > 0) {
-                                drawLine(rule, Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx())
-                            }
-                        },
+                        .then(if (index > 0) Modifier.columnStartRule(rule) else Modifier),
                 )
             }
         }
@@ -333,6 +335,8 @@ private fun LedgerEntries(
     onEntryClick: (Long) -> Unit,
     listState: LazyListState,
     recurringActions: RecurringActions = RecurringActions(),
+    writtenInId: Long? = null,
+    onWrittenInFinished: () -> Unit = {},
 ) {
     val keys = remember(state.days, state.due) {
         buildList {
@@ -398,8 +402,11 @@ private fun LedgerEntries(
                 EntryLine(
                     row = row,
                     moneyWidth = moneyWidth,
-                    ruleIn = row.id == ruleInId,
-                    onRuleInFinished = onRuleInFinished,
+                    ruleIn = row.id == ruleInId || row.id == writtenInId,
+                    onRuleInFinished = {
+                        if (row.id == ruleInId) onRuleInFinished()
+                        if (row.id == writtenInId) onWrittenInFinished()
+                    },
                     onClick = { onEntryClick(row.id) },
                     modifier = Modifier.animateItem(
                         fadeInSpec = null,

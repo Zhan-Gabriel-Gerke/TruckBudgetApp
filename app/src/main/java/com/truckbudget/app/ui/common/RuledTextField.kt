@@ -15,7 +15,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
@@ -36,7 +38,8 @@ fun ruledFieldColors() = TextFieldDefaults.colors(
 /**
  * A Material filled text field written on a ruled line. Its text, label and suffix sit on the
  * slip's single page margin: the default 16dp side padding is removed, so the suffix ends at
- * the right rule. Helper and error lines go below it as a [FieldNote], on the same margin.
+ * the right rule. Helper and error lines go below it as a [FieldNote], on the same margin;
+ * [errorMessage] marks the line red and is what TalkBack says about the field.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,18 +51,19 @@ fun RuledTextField(
     textStyle: TextStyle = LocalTextStyle.current,
     singleLine: Boolean = true,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
-    isError: Boolean = false,
+    errorMessage: String? = null,
     suffix: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
+    val isError = errorMessage != null
     val interactionSource = remember { MutableInteractionSource() }
     val colors = ruledFieldColors()
     val textColor = MaterialTheme.colorScheme.onSurface
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier,
+        modifier = modifier.semantics { if (errorMessage != null) error(errorMessage) },
         textStyle = textStyle.merge(TextStyle(color = textColor)),
         singleLine = singleLine,
         maxLines = maxLines,
@@ -88,7 +92,7 @@ fun RuledTextField(
     }
 }
 
-/** A helper or error line under a field, on the slip's page margin. */
+/** A helper or error line under a field, on the slip's page margin. An error is read out as it appears. */
 @Composable
 fun FieldNote(text: String?, isError: Boolean, modifier: Modifier = Modifier) {
     if (text == null) return
@@ -98,6 +102,6 @@ fun FieldNote(text: String?, isError: Boolean, modifier: Modifier = Modifier) {
         color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier
             .padding(top = 4.dp)
-            .then(if (isError) Modifier.semantics { error(text) } else Modifier),
+            .then(if (isError) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
     )
 }

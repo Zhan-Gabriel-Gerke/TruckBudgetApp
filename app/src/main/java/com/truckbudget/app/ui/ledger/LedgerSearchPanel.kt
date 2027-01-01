@@ -37,12 +37,14 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.truckbudget.app.R
 import com.truckbudget.app.domain.model.DatePeriod
@@ -56,6 +58,7 @@ import com.truckbudget.app.ui.common.LedgerSlipSheet
 import com.truckbudget.app.ui.common.PageMargin
 import com.truckbudget.app.ui.common.RangePickerDialog
 import com.truckbudget.app.ui.common.RuledTab
+import com.truckbudget.app.ui.common.RuledTabRow
 import com.truckbudget.app.ui.common.RuledTextField
 import com.truckbudget.app.ui.common.currentLocale
 import com.truckbudget.app.ui.common.rememberSlipState
@@ -73,6 +76,7 @@ data class LedgerSearchActions(
  * The head of the ledger while searching, in place of the balances: the words on a ruled line,
  * the filter tab, and how many entries were found. The double rule closes it as usual.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LedgerSearchPanel(search: LedgerSearch, onChange: ((LedgerSearchForm) -> LedgerSearchForm) -> Unit) {
     var filtering by rememberSaveable { mutableStateOf(false) }
@@ -100,14 +104,16 @@ internal fun LedgerSearchPanel(search: LedgerSearch, onChange: ((LedgerSearchFor
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        // At a large font the count takes a line of its own.
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             RuledTab(
                 selected = form.filterCount > 0,
                 onClick = { filtering = true },
+                role = Role.Button,
                 label = if (form.filterCount > 0) {
                     stringResource(R.string.search_filters_count, form.filterCount)
                 } else {
@@ -176,11 +182,12 @@ internal fun ColumnScope.LedgerFilterSlip(
             RuledTab(
                 selected = type in form.types,
                 onClick = { onChange { it.copy(types = it.types.toggle(type)) } },
+                role = Role.Checkbox,
                 label = stringResource(label),
             )
         }
     }
-    FilterGroup(stringResource(R.string.slip_date)) { DateFilter(form.dates, onChange) }
+    FilterGroup(stringResource(R.string.slip_date), headGap = 6.dp) { DateFilter(form.dates, onChange) }
     AmountFilter(search, onChange)
     if (search.accounts.size > 1 || form.accountIds.isNotEmpty()) {
         FilterGroup(stringResource(R.string.search_account)) {
@@ -188,6 +195,7 @@ internal fun ColumnScope.LedgerFilterSlip(
                 RuledTab(
                     selected = account.id in form.accountIds,
                     onClick = { onChange { it.copy(accountIds = it.accountIds.toggle(account.id)) } },
+                    role = Role.Checkbox,
                     label = "${account.name} · ${account.currencyCode}",
                 )
             }
@@ -199,6 +207,7 @@ internal fun ColumnScope.LedgerFilterSlip(
                 RuledTab(
                     selected = category.id in form.categoryIds,
                     onClick = { onChange { it.copy(categoryIds = it.categoryIds.toggle(category.id)) } },
+                    role = Role.Checkbox,
                     label = category.name,
                     icon = CategoryIcons.forKey(category.iconKey),
                 )
@@ -214,19 +223,21 @@ internal fun LedgerFilterSlipShow(resultCount: Int, onShow: () -> Unit) {
         onClick = onShow,
         shape = MaterialTheme.shapes.small,
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-    ) { Text(pluralStringResource(R.plurals.search_show, resultCount, resultCount)) }
+    ) {
+        // Every choice changes the count, and the one on the page is covered by the slip.
+        Text(
+            text = pluralStringResource(R.plurals.search_show, resultCount, resultCount),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** [headGap] is small for tabs, whose 48dp slots already have room above the tab itself. */
 @Composable
-private fun FilterGroup(label: String, content: @Composable () -> Unit) {
-    ColumnHead(text = label, modifier = Modifier.padding(bottom = 6.dp))
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) { content() }
-    Gap(16.dp)
+private fun FilterGroup(label: String, headGap: Dp = 2.dp, content: @Composable () -> Unit) {
+    ColumnHead(text = label, modifier = Modifier.padding(bottom = headGap).semantics { heading() })
+    RuledTabRow(singleChoice = false, content = content)
+    Gap(12.dp)
 }
 
 @Composable
@@ -273,7 +284,7 @@ private fun AmountFilter(
     onChange: ((LedgerSearchForm) -> LedgerSearchForm) -> Unit,
 ) {
     val form = search.form
-    ColumnHead(text = stringResource(R.string.slip_amount))
+    ColumnHead(text = stringResource(R.string.slip_amount), modifier = Modifier.semantics { heading() })
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PageMargin)) {
         AmountBound(
             initial = form.minInput,
@@ -305,6 +316,7 @@ private fun AmountBound(
     modifier: Modifier,
 ) {
     var text by rememberSaveable { mutableStateOf(initial) }
+    val errorMessage = if (isInvalid) stringResource(R.string.search_amount_invalid) else null
     Column(modifier) {
         RuledTextField(
             value = text,
@@ -313,11 +325,11 @@ private fun AmountBound(
                 onValueChange(it)
             },
             label = label,
-            isError = isInvalid,
+            errorMessage = errorMessage,
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
         )
-        FieldNote(if (isInvalid) stringResource(R.string.search_amount_invalid) else null, isError = true)
+        FieldNote(errorMessage, isError = true)
     }
 }
 

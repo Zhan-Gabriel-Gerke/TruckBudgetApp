@@ -264,6 +264,69 @@ class LedgerViewModelTest {
         assertEquals(1, feed().size)
     }
 
+    @Test
+    fun writingInAndSkipping_canBeTakenBack_andOnlyTheLatestIsOffered() = runTest {
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        val eur = accounts.insert(account("Card", "EUR"))
+        recurring.insertRepeating(expense(eur, 10_00, day(2026, 11, 28)), RepeatFrequency.WEEKLY)
+        val due = vm.uiState.awaitValue { it.due.size == 1 }.due.single()
+        assertEquals(2, due.datesWaiting)
+
+        vm.writeDue(due.id, day(2026, 12, 5))
+        val written = vm.uiState.awaitValue { it.dueUndo != null && it.due.single().nextEpochDay == day(2026, 12, 12) }.dueUndo!!
+        assertEquals("Groceries", written.categoryName)
+        assertEquals(day(2026, 12, 5), written.written!!.dateEpochDay)
+
+        vm.skipDue(due.id, day(2026, 12, 12))
+        val skipped = vm.uiState.awaitValue { it.dueUndo != null && it.dueUndo != written && it.due.isEmpty() }.dueUndo!!
+        assertNull(skipped.written)
+
+        // The replaced offer does nothing; the latest one brings its date back.
+        vm.undoDue(written.key)
+        vm.undoDue(skipped.key)
+        val back = vm.uiState.awaitValue { it.dueUndo == null && it.due.size == 1 }
+        assertEquals(day(2026, 12, 12), back.due.single().nextEpochDay)
+        assertNull(back.message)
+        assertEquals(2, feed().size)
+    }
+
+    @Test
+    fun undoingAWriteIn_deletesItsEntry_andStoppingEndsTheOffer() = runTest {
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        val eur = accounts.insert(account("Card", "EUR"))
+        recurring.insertRepeating(expense(eur, 10_00, day(2026, 12, 5)), RepeatFrequency.WEEKLY)
+        val due = vm.uiState.awaitValue { it.due.size == 1 }.due.single()
+
+        vm.writeDue(due.id, due.nextEpochDay)
+        vm.undoDue(vm.uiState.awaitValue { it.dueUndo != null }.dueUndo!!.key)
+        vm.uiState.awaitValue { it.dueUndo == null && it.due.size == 1 }
+        assertEquals(1, feed().size)
+
+        vm.skipDue(due.id, due.nextEpochDay)
+        vm.uiState.awaitValue { it.dueUndo != null }
+        vm.stopRepeating(due.id)
+        vm.uiState.awaitValue { it.dueUndo == null && it.repeating.isEmpty() }
+    }
+
+    @Test
+    fun undoingAWriteIn_whoseEntryWasDeleted_alsoEndsThatDeletesOffer() = runTest {
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        val eur = accounts.insert(account("Card", "EUR"))
+        recurring.insertRepeating(expense(eur, 10_00, day(2026, 12, 5)), RepeatFrequency.WEEKLY)
+        val due = vm.uiState.awaitValue { it.due.size == 1 }.due.single()
+        vm.writeDue(due.id, due.nextEpochDay)
+        val offer = vm.uiState.awaitValue { it.dueUndo != null }.dueUndo!!
+        transactions.deleteById(offer.written!!.id)
+        notices.offerUndo(offer.written!!)
+        vm.uiState.awaitValue { it.undo != null }
+
+        vm.undoDue(offer.key)
+        vm.uiState.awaitValue { it.dueUndo == null && it.due.size == 1 && it.undo == null }
+
+        // Restoring it as well would leave it in the ledger and due at the same time.
+        assertEquals(1, feed().size)
+    }
+
     private suspend fun feed() = transactions.observeFeed().first().map { it.transaction }
 
     @Test

@@ -39,6 +39,19 @@ class SpendingTrendCalculatorTest {
     }
 
     @Test
+    fun emptyBuckets_areCountedUpToToday_andTheHighestIsTheFirstOfEquals() {
+        val trend = SpendingTrendCalculator.build(
+            DatePeriod.Week(date(2026, 12, 7)),
+            listOf(day(date(2026, 12, 7), 250), day(date(2026, 12, 9), 250)),
+            monday,
+        )!!
+        assertEquals(date(2026, 12, 7), trend.highest.start)
+        assertEquals(0, trend.emptyBucketsUpTo(date(2026, 12, 7)))
+        assertEquals(2, trend.emptyBucketsUpTo(date(2026, 12, 10)))
+        assertEquals(5, trend.emptyBucketsUpTo(date(2027, 1, 1)))
+    }
+
+    @Test
     fun aMonth_hasOneColumnPerDay_includingLeapDay() {
         val trend = SpendingTrendCalculator.build(
             DatePeriod.Month(YearMonth.of(2028, 2)),

@@ -13,6 +13,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.key
@@ -21,8 +22,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.LayoutDirection
 import com.truckbudget.app.ui.theme.Ledger
 
 /** Exponential ease-out: quick to arrive, long to settle, like ink taking to paper. */
@@ -61,31 +64,34 @@ fun RollingFigures(
         )
         return
     }
-    Row(modifier.clipToBounds().clearAndSetSemantics { }) {
-        val length = text.length
-        text.forEachIndexed { index, char ->
-            key(length - index) {
-                AnimatedContent(
-                    targetState = char,
-                    transitionSpec = {
-                        val rising = targetState > initialState
-                        val enter = slideInVertically(tween(FIGURE_IN_MILLIS, easing = InkEasing)) { h ->
-                            if (rising) h / 2 else -h / 2
-                        } + fadeIn(tween(FIGURE_IN_MILLIS))
-                        val exit = slideOutVertically(tween(FIGURE_OUT_MILLIS)) { h ->
-                            if (rising) -h / 2 else h / 2
-                        } + fadeOut(tween(FIGURE_OUT_MILLIS))
-                        (enter togetherWith exit).using(SizeTransform(clip = true))
-                    },
-                    label = "figure",
-                ) { shown ->
-                    Text(
-                        text = shown.toString(),
-                        style = style,
-                        color = color,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+    // One text per character: a right-to-left page would lay them out last digit first.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(modifier.clipToBounds().clearAndSetSemantics { }) {
+            val length = text.length
+            text.forEachIndexed { index, char ->
+                key(length - index) {
+                    AnimatedContent(
+                        targetState = char,
+                        transitionSpec = {
+                            val rising = targetState > initialState
+                            val enter = slideInVertically(tween(FIGURE_IN_MILLIS, easing = InkEasing)) { h ->
+                                if (rising) h / 2 else -h / 2
+                            } + fadeIn(tween(FIGURE_IN_MILLIS))
+                            val exit = slideOutVertically(tween(FIGURE_OUT_MILLIS)) { h ->
+                                if (rising) -h / 2 else h / 2
+                            } + fadeOut(tween(FIGURE_OUT_MILLIS))
+                            (enter togetherWith exit).using(SizeTransform(clip = true))
+                        },
+                        label = "figure",
+                    ) { shown ->
+                        Text(
+                            text = shown.toString(),
+                            style = style,
+                            color = color,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         }
@@ -104,7 +110,11 @@ fun rememberRuleInProgress(play: Boolean, onFinished: () -> Unit): State<Float> 
     val progress = remember { Animatable(if (play && !reduceMotion) 0f else 1f) }
     val finished = rememberUpdatedState(onFinished)
     LaunchedEffect(play) {
-        if (!play) return@LaunchedEffect
+        if (!play) {
+            // Called off halfway: the row must not stay half drawn.
+            progress.snapTo(1f)
+            return@LaunchedEffect
+        }
         if (reduceMotion) {
             progress.snapTo(1f)
         } else {

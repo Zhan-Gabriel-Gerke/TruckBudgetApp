@@ -17,6 +17,12 @@ data class TrendBucket(val start: LocalDate, val end: LocalDate, val totalMinor:
 /** The period's spending over time, zero-filled: every bucket of the span is present. */
 data class SpendingTrend(val size: BucketSize, val buckets: List<TrendBucket>) {
     val maxMinor: Long get() = buckets.maxOfOrNull { it.totalMinor } ?: 0L
+
+    /** The bucket with the most spending, the earliest of equals. */
+    val highest: TrendBucket get() = buckets.maxBy { it.totalMinor }
+
+    /** Buckets without spending that have begun by [today]; later ones have had no chance to. */
+    fun emptyBucketsUpTo(today: LocalDate): Int = buckets.count { it.totalMinor == 0L && !it.start.isAfter(today) }
 }
 
 /**
