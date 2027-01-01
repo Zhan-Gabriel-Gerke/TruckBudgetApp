@@ -25,8 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,7 +34,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -75,6 +72,7 @@ import com.truckbudget.app.ui.common.EmptyPage
 import com.truckbudget.app.ui.common.FitWidth
 import com.truckbudget.app.ui.common.MoneyFormat
 import com.truckbudget.app.ui.common.PageMargin
+import com.truckbudget.app.ui.common.RangePickerDialog
 import com.truckbudget.app.ui.common.RollingFigures
 import com.truckbudget.app.ui.common.RuledTab
 import com.truckbudget.app.ui.common.currentLocale
@@ -85,8 +83,6 @@ import java.time.LocalDate
 
 /** The widest the ruled page grows, as on the ledger and Budgets. */
 private val PAGE_MAX_WIDTH = 840.dp
-
-private const val MILLIS_PER_DAY = 86_400_000L
 
 /** What the spending page can ask of its owner. */
 @Immutable
@@ -157,7 +153,8 @@ fun SpendingScreen(
                 }
                 if (pickingRange && page != null) {
                     RangePickerDialog(
-                        initial = page.period,
+                        initialStartEpochDay = page.period.startEpochDay,
+                        initialEndEpochDay = page.period.endEpochDay,
                         onConfirm = { start, end ->
                             pickingRange = false
                             actions.onSelectCustomRange(start, end)
@@ -370,56 +367,6 @@ private fun CurrencyTabs(currencies: List<String>, selected: String, onSelect: (
                 modifier = Modifier.semantics { contentDescription = description },
             )
         }
-    }
-}
-
-/**
- * The range picker for a custom period. The picker works in UTC midnights; they are turned into
- * local dates by their epoch day, as the entry slip's date picker does.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun RangePickerDialog(
-    initial: DatePeriod,
-    onConfirm: (LocalDate, LocalDate) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val state = rememberDateRangePickerState(
-        initialSelectedStartDateMillis = initial.startEpochDay?.times(MILLIS_PER_DAY),
-        initialSelectedEndDateMillis = initial.endEpochDay?.times(MILLIS_PER_DAY),
-    )
-    val start = state.selectedStartDateMillis
-    val end = state.selectedEndDateMillis ?: start
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                enabled = start != null,
-                onClick = {
-                    if (start != null && end != null) {
-                        onConfirm(
-                            LocalDate.ofEpochDay(Math.floorDiv(start, MILLIS_PER_DAY)),
-                            LocalDate.ofEpochDay(Math.floorDiv(end, MILLIS_PER_DAY)),
-                        )
-                    }
-                },
-            ) { Text(stringResource(R.string.spending_range_confirm)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-        },
-        shape = MaterialTheme.shapes.large,
-    ) {
-        DateRangePicker(
-            state = state,
-            modifier = Modifier.weight(1f),
-            title = {
-                Text(
-                    stringResource(R.string.spending_range_title),
-                    modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp),
-                )
-            },
-        )
     }
 }
 

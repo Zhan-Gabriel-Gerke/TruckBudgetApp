@@ -33,6 +33,21 @@ fun LedgerRoute(
         onOpenFirstAccount = onOpenFirstAccount,
         snackbarHostState = snackbarHostState,
         modifier = modifier,
+        searchActions = remember(ledgerViewModel) {
+            LedgerSearchActions(
+                onOpen = ledgerViewModel::openSearch,
+                // An entry edited out of the results never rules in there; it must not do so later
+                // either, or the ledger would scroll away from where it was left.
+                onClose = {
+                    ruleInId = null
+                    ledgerViewModel.closeSearch()
+                },
+                onChange = {
+                    ruleInId = null
+                    ledgerViewModel.updateSearch(it)
+                },
+            )
+        },
     )
 
     LedgerSlipHost(

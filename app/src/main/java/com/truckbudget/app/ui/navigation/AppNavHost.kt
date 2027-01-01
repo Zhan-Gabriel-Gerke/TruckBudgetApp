@@ -127,7 +127,8 @@ fun AppNavHost(
             }
         },
     ) { innerPadding ->
-        Row(Modifier.fillMaxSize().padding(innerPadding)) {
+        // Consumed, so a page that pads for the keyboard does not add the bar's height again.
+        Row(Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)) {
             if (useRail) {
                 NavigationRail(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,

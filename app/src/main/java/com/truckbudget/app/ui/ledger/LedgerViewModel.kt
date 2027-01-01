@@ -1,23 +1,38 @@
 package com.truckbudget.app.ui.ledger
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.truckbudget.app.data.db.entity.AccountWithBalance
 import com.truckbudget.app.data.db.entity.TransactionWithDetails
 import com.truckbudget.app.data.repo.AccountRepository
 import com.truckbudget.app.data.repo.TransactionRepository
+import com.truckbudget.app.data.repo.toDomain
+import com.truckbudget.app.di.DefaultDispatcher
 import com.truckbudget.app.domain.model.Account
 import com.truckbudget.app.domain.model.AccountType
+import com.truckbudget.app.domain.model.DatePeriod
+import com.truckbudget.app.domain.model.LedgerFilter
+import com.truckbudget.app.domain.model.PeriodKind
 import com.truckbudget.app.domain.model.TransactionType
+import com.truckbudget.app.domain.service.LedgerMatcher
+import com.truckbudget.app.domain.service.MoneyParser
 import com.truckbudget.app.time.LocalDays
+import com.truckbudget.app.ui.transaction.AccountOption
+import com.truckbudget.app.ui.transaction.CategoryOption
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /** One column of the ledger head. */
 data class HeadAccount(
@@ -65,10 +80,80 @@ data class DaySection(
     val entries: List<EntryRow>,
 )
 
+/**
+ * What the person has typed and ticked in the ledger search; [filter] is what it asks for. It is
+ * saved with the page, so it holds only plain values.
+ */
+@Serializable
+data class LedgerSearchForm(
+    val query: String = "",
+    val types: Set<TransactionType> = emptySet(),
+    val accountIds: Set<Long> = emptySet(),
+    val categoryIds: Set<Long> = emptySet(),
+    /** The chosen dates, both ends included; set together or not at all. */
+    val startEpochDay: Long? = null,
+    val endEpochDay: Long? = null,
+    val minInput: String = "",
+    val maxInput: String = "",
+) {
+    val dates: DatePeriod.Custom?
+        get() = DatePeriod.fromBounds(PeriodKind.CUSTOM, startEpochDay, endEpochDay) as? DatePeriod.Custom
+
+    private val min get() = MoneyParser.parseBound(minInput)
+    private val max get() = MoneyParser.parseBound(maxInput)
+
+    /** An amount that cannot be read asks for nothing; the field says so. */
+    val isMinInvalid: Boolean get() = minInput.isNotBlank() && min == null
+    val isMaxInvalid: Boolean get() = maxInput.isNotBlank() && max == null
+
+    /** How many kinds of filter are set, the words aside. */
+    val filterCount: Int
+        get() = listOf(
+            types.isNotEmpty(),
+            accountIds.isNotEmpty(),
+            categoryIds.isNotEmpty(),
+            dates != null,
+            min != null || max != null,
+        ).count { it }
+
+    val isBlank: Boolean get() = this == LedgerSearchForm()
+
+    /** The two amounts may be written in either order. */
+    val filter: LedgerFilter
+        get() {
+            val low = min
+            val high = max
+            val swap = low != null && high != null && low > high
+            return LedgerFilter(
+                query = query,
+                types = types,
+                accountIds = accountIds,
+                categoryIds = categoryIds,
+                dates = dates,
+                minAmount = if (swap) high else low,
+                maxAmount = if (swap) low else high,
+            )
+        }
+}
+
+/**
+ * An open ledger search. [accounts] and [categories] are those the entries use, archived ones
+ * included, so every choice can find something.
+ */
+data class LedgerSearch(
+    val form: LedgerSearchForm = LedgerSearchForm(),
+    val accounts: List<AccountOption> = emptyList(),
+    val categories: List<CategoryOption> = emptyList(),
+    val resultCount: Int = 0,
+)
+
 data class LedgerUiState(
     val isLoading: Boolean = true,
     val accounts: List<HeadAccount> = emptyList(),
+    /** Every entry, or only those found while [search] is open. */
     val days: List<DaySection> = emptyList(),
+    /** The open search, or `null` on the plain ledger. */
+    val search: LedgerSearch? = null,
     /** The year of "today", so day heads can leave the year out when it is the current one. */
     val currentYear: Int = 0,
     /**
@@ -89,14 +174,19 @@ data class LedgerUiState(
 /** The home ledger: the head of account balances and the entries ruled by day. */
 @HiltViewModel
 class LedgerViewModel @Inject constructor(
+    private val savedStateHandle: SavedStateHandle,
     accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
     localDays: LocalDays,
     private val notices: LedgerNotices,
+    @DefaultDispatcher defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
-    private val pending = combine(notices.undos, notices.messages) { undos, messages ->
-        Pending(undos, messages.firstOrNull())
+    /** The search form while the search is open, else `null`. It outlives the process. */
+    private val searchForm = savedStateHandle.getStateFlow<String?>(SEARCH_KEY, null).map { it?.let(::decodeSearch) }
+
+    private val local = combine(notices.undos, notices.messages, searchForm) { undos, messages, search ->
+        Local(undos, messages.firstOrNull(), search)
     }
 
     val uiState: StateFlow<LedgerUiState> = combine(
@@ -104,19 +194,41 @@ class LedgerViewModel @Inject constructor(
         accountRepository.observeAll(),
         transactionRepository.observeFeed(),
         localDays.today(),
-        pending,
-    ) { active, all, feed, today, pending ->
-        buildState(active, all, feed, today).copy(
-            undo = pending.undos.firstOrNull(),
-            queuedUndos = (pending.undos.size - 1).coerceAtLeast(0),
-            message = pending.message,
+        local,
+    ) { active, all, feed, today, local ->
+        buildState(active, all, feed, today, local.search).copy(
+            undo = local.undos.firstOrNull(),
+            queuedUndos = (local.undos.size - 1).coerceAtLeast(0),
+            message = local.message,
         )
     }
+        // A long ledger is regrouped, and searched at every letter typed: not on the main thread.
+        .flowOn(defaultDispatcher)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = LedgerUiState(),
         )
+
+    fun openSearch() {
+        if (savedSearch() == null) saveSearch(LedgerSearchForm())
+    }
+
+    /** Back to the whole ledger; the search is forgotten. */
+    fun closeSearch() {
+        saveSearch(null)
+    }
+
+    /** Applies [change] to the open search as it is now, so quick edits never undo each other. */
+    fun updateSearch(change: (LedgerSearchForm) -> LedgerSearchForm) {
+        savedSearch()?.let { saveSearch(change(it)) }
+    }
+
+    private fun savedSearch(): LedgerSearchForm? = savedStateHandle.get<String>(SEARCH_KEY)?.let(::decodeSearch)
+
+    private fun saveSearch(form: LedgerSearchForm?) {
+        savedStateHandle[SEARCH_KEY] = form?.let(Json::encodeToString)
+    }
 
     /** The undo offer [key] timed out or was swiped away; its entry stays deleted. */
     fun dismissUndo(key: Long) = notices.dismissUndo(key)
@@ -132,17 +244,40 @@ class LedgerViewModel @Inject constructor(
 
     fun consumeMessage(key: Long) = notices.consumeMessage(key)
 
-    private data class Pending(val undos: List<EntryUndo>, val message: QueuedMessage?)
+    private data class Local(
+        val undos: List<EntryUndo>,
+        val message: QueuedMessage?,
+        val search: LedgerSearchForm?,
+    )
 
     companion object {
+        private const val SEARCH_KEY = "ledger_search"
+
+        /** A search saved by another build that cannot be read opens blank. */
+        private fun decodeSearch(saved: String): LedgerSearchForm = try {
+            Json.decodeFromString(saved)
+        } catch (_: IllegalArgumentException) {
+            LedgerSearchForm()
+        }
+
         internal fun buildState(
             active: List<AccountWithBalance>,
             all: List<Account>,
             feed: List<TransactionWithDetails>,
             today: LocalDate,
+            searchForm: LedgerSearchForm? = null,
         ): LedgerUiState {
             val currencyById = all.associate { it.id to it.currencyCode }
-            val days = buildDays(feed, currencyById, today)
+            val accountOptions = if (searchForm == null) emptyList() else accountOptions(feed, all)
+            val categoryOptions = if (searchForm == null) emptyList() else categoryOptions(feed)
+            // A choice whose last entry has gone is no longer offered, so it must not go on
+            // hiding entries; it counts again if the entry comes back (an undo).
+            val form = searchForm?.copy(
+                accountIds = searchForm.accountIds intersect accountOptions.map { it.id }.toSet(),
+                categoryIds = searchForm.categoryIds intersect categoryOptions.map { it.id }.toSet(),
+            )
+            val shown = if (form == null) feed else search(feed, currencyById, form.filter)
+            val days = buildDays(shown, currencyById, today)
             return LedgerUiState(
                 isLoading = false,
                 accounts = active.map {
@@ -155,9 +290,49 @@ class LedgerViewModel @Inject constructor(
                     )
                 },
                 days = days,
+                search = form?.let {
+                    LedgerSearch(
+                        form = it,
+                        accounts = accountOptions,
+                        categories = categoryOptions,
+                        resultCount = days.sumOf { it.entries.size },
+                    )
+                },
                 currentYear = today.year,
             )
         }
+
+        private fun search(
+            feed: List<TransactionWithDetails>,
+            currencyById: Map<Long, String>,
+            filter: LedgerFilter,
+        ): List<TransactionWithDetails> {
+            val matcher = LedgerMatcher(filter)
+            return feed.filter { item ->
+                val entry = item.transaction
+                val currency = currencyById[entry.accountId] ?: return@filter false
+                matcher.matches(
+                    entry = entry.toDomain(),
+                    texts = listOf(entry.note, item.categoryName, item.accountName, item.targetAccountName),
+                    currencyCode = currency,
+                    targetCurrencyCode = entry.targetAccountId?.let(currencyById::get),
+                )
+            }
+        }
+
+        private fun accountOptions(feed: List<TransactionWithDetails>, all: List<Account>): List<AccountOption> {
+            val used = feed.flatMapTo(HashSet()) { listOfNotNull(it.transaction.accountId, it.transaction.targetAccountId) }
+            return all.filter { it.id in used }.map { AccountOption(it.id, it.name, it.currencyCode) }
+        }
+
+        private fun categoryOptions(feed: List<TransactionWithDetails>): List<CategoryOption> = feed
+            .distinctBy { it.transaction.categoryId }
+            .mapNotNull { item ->
+                item.transaction.categoryId?.let { id ->
+                    CategoryOption(id, item.categoryName.orEmpty(), item.categoryIconKey.orEmpty())
+                }
+            }
+            .sortedWith(compareBy({ it.name.lowercase() }, { it.id }))
 
         /**
          * [feed] (in feed order) as ruled day sections: each day's entries with its net per

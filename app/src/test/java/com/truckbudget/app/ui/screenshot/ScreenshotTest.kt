@@ -16,6 +16,8 @@ import com.truckbudget.app.ui.budgets.BudgetSlipSave
 import com.truckbudget.app.ui.budgets.BudgetsActions
 import com.truckbudget.app.ui.budgets.BudgetsScreen
 import com.truckbudget.app.ui.budgets.BudgetsUiState
+import com.truckbudget.app.ui.ledger.LedgerFilterSlip
+import com.truckbudget.app.ui.ledger.LedgerFilterSlipShow
 import com.truckbudget.app.ui.ledger.LedgerScreen
 import com.truckbudget.app.ui.ledger.LedgerUiState
 import com.truckbudget.app.ui.navigation.TopLevelDestination
@@ -127,6 +129,35 @@ class ScreenshotTest {
 
     @Test
     fun ledgerEmpty() = ledger(SyntheticFixtures.ledgerNoAccounts, "phone-ledger-empty.png")
+
+    @Test
+    fun ledgerSearch() = ledger(SyntheticFixtures.ledgerSearch, "phone-ledger-search.png")
+
+    @Test
+    fun ledgerSearchFontScale130() =
+        ledger(SyntheticFixtures.ledgerSearch, "phone-ledger-search-font130.png", ThemeMode.DARK, fontScale = 1.3f)
+
+    @Test
+    fun ledgerSearchEmpty() = ledger(SyntheticFixtures.ledgerSearchEmpty, "phone-ledger-search-empty.png")
+
+    @Test
+    fun ledgerFilters() {
+        val state = SyntheticFixtures.ledgerSearch
+        val search = state.search!!
+        composeRule.setContent {
+            PhoneFrame(
+                selected = TopLevelDestination.LEDGER,
+                overlay = {
+                    SlipOverlay(footer = { LedgerFilterSlipShow(search.resultCount, onShow = {}) }) {
+                        LedgerFilterSlip(search, onChange = {})
+                    }
+                },
+            ) {
+                LedgerScreen(state, null, {}, {}, {}, {}, rememberSnackbarHost())
+            }
+        }
+        composeRule.onRoot().captureRoboImage(reviewFile("phone-ledger-filters.png"))
+    }
 
     @Test
     fun accounts() {

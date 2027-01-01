@@ -34,6 +34,7 @@ import com.truckbudget.app.ui.budgets.BudgetEditorState
 import com.truckbudget.app.ui.budgets.BudgetsPage
 import com.truckbudget.app.ui.budgets.BudgetsUiState
 import com.truckbudget.app.ui.budgets.BudgetsViewModel
+import com.truckbudget.app.ui.ledger.LedgerSearchForm
 import com.truckbudget.app.ui.ledger.LedgerUiState
 import com.truckbudget.app.ui.ledger.LedgerViewModel
 import com.truckbudget.app.ui.settings.BiometricAvailability
@@ -127,6 +128,26 @@ object SyntheticFixtures {
         feed = feed,
         today = TODAY,
     )
+
+    private fun searching(form: LedgerSearchForm) = LedgerViewModel.buildState(
+        active = accounts.map { AccountWithBalance(it, balances.getValue(it.id)) },
+        all = accounts.map { it.toDomain() },
+        feed = feed,
+        today = TODAY,
+        searchForm = form,
+    )
+
+    val ledgerSearch = searching(
+        LedgerSearchForm(
+            query = "card",
+            types = setOf(TransactionType.EXPENSE, TransactionType.TRANSFER),
+            startEpochDay = LocalDate.of(2026, 12, 1).toEpochDay(),
+            endEpochDay = today,
+            minInput = "20",
+        ),
+    )
+
+    val ledgerSearchEmpty = searching(LedgerSearchForm(query = "umbrella"))
 
     val ledgerNoAccounts = LedgerUiState(isLoading = false)
 

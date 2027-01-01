@@ -1,5 +1,6 @@
 package com.truckbudget.app.ui.ledger
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,7 +23,12 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -31,7 +38,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -75,7 +85,8 @@ private const val HEAD_SCROLL_COLUMNS = 3.25f
 /**
  * The ledger page, stateless: the head of balances, the double rule, and the entries ruled by
  * day. [ruleInId] names an entry that has just been written; it rules in, then
- * [onRuleInFinished] fires.
+ * [onRuleInFinished] fires. While a search is open, its panel takes the place of the head and
+ * only the entries found are ruled below; the back gesture returns to the whole ledger.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,7 +100,11 @@ fun LedgerScreen(
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    searchActions: LedgerSearchActions = LedgerSearchActions(),
 ) {
+    // Without an active account the page only says how to open one.
+    val search = state.search.takeIf { state.hasAccounts }
+    BackHandler(enabled = search != null, onBack = searchActions.onClose)
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
@@ -100,7 +115,26 @@ fun LedgerScreen(
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             TopAppBar(
                 modifier = Modifier.widthIn(max = PAGE_MAX_WIDTH),
-                title = { Text(stringResource(R.string.ledger_title)) },
+                title = {
+                    Text(stringResource(if (search == null) R.string.ledger_title else R.string.search_title))
+                },
+                navigationIcon = {
+                    if (search != null) {
+                        IconButton(onClick = searchActions.onClose) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = stringResource(R.string.search_close),
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    if (search == null && state.hasAccounts && state.hasEntries) {
+                        IconButton(onClick = searchActions.onOpen) {
+                            Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.search_title))
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     scrolledContainerColor = MaterialTheme.colorScheme.background,
@@ -109,7 +143,8 @@ fun LedgerScreen(
             }
         },
         floatingActionButton = {
-            if (state.hasAccounts) {
+            // A new entry might not match the search, so it is written from the whole ledger.
+            if (state.hasAccounts && search == null) {
                 InkStampFab(
                     onClick = onAddEntry,
                     contentDescription = stringResource(R.string.ledger_add_entry),
@@ -121,7 +156,13 @@ fun LedgerScreen(
         // The paper fills the screen; the ruled block is capped and centred so that, on a wide
         // page, every figure stays within reach of its entry. Phones are narrower than the cap.
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = PAGE_MAX_WIDTH).fillMaxSize()) {
+        Column(
+            Modifier
+                .widthIn(max = PAGE_MAX_WIDTH)
+                .fillMaxSize()
+                // The last results must scroll clear of the keyboard.
+                .then(if (search != null) Modifier.imePadding() else Modifier),
+        ) {
             when {
                 state.isLoading -> Unit
                 !state.hasAccounts -> EmptyPage(
@@ -130,6 +171,11 @@ fun LedgerScreen(
                     actionLabel = stringResource(R.string.ledger_empty_accounts_action),
                     onAction = onOpenFirstAccount,
                 )
+                search != null -> {
+                    LedgerSearchPanel(search, searchActions.onChange)
+                    DoubleRule()
+                    SearchResults(state, search, ruleInId, onRuleInFinished, onEntryClick)
+                }
                 else -> {
                     LedgerHead(state.accounts)
                     DoubleRule()
@@ -225,6 +271,34 @@ private fun HeadColumn(account: HeadAccount, modifier: Modifier = Modifier) {
 // endregion
 
 // region entries
+
+/**
+ * The entries found, with their own scroll position: the ledger behind keeps its place. Each
+ * new search starts from the top.
+ */
+@Composable
+private fun SearchResults(
+    state: LedgerUiState,
+    search: LedgerSearch,
+    ruleInId: Long?,
+    onRuleInFinished: () -> Unit,
+    onEntryClick: (Long) -> Unit,
+) {
+    if (!state.hasEntries) {
+        EmptyPage(
+            title = stringResource(R.string.search_empty_title),
+            body = stringResource(R.string.search_empty_body),
+        )
+        return
+    }
+    val listState = rememberLazyListState()
+    var shownFor by remember { mutableStateOf(search.form) }
+    LaunchedEffect(search.form) {
+        if (shownFor != search.form) listState.scrollToItem(0)
+        shownFor = search.form
+    }
+    LedgerEntries(state, ruleInId, onRuleInFinished, onEntryClick, listState)
+}
 
 @Composable
 private fun LedgerEntries(

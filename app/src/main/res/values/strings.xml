@@ -36,6 +36,27 @@
     <string name="entry_restore_failed_account_archived">Could not restore: account archived</string>
     <string name="entry_restore_failed_category_archived">Could not restore: category archived</string>
 
+    <!-- Ledger search -->
+    <string name="search_title">Search the ledger</string>
+    <string name="search_close">Close search</string>
+    <string name="search_words">Note, category or account</string>
+    <string name="search_filters">Filters</string>
+    <string name="search_filters_count">Filters · %1$d</string>
+    <string name="search_clear">Clear</string>
+    <string name="search_type">Kind</string>
+    <string name="search_account">Account</string>
+    <string name="search_any_date">Any date</string>
+    <string name="search_amount_from">From</string>
+    <string name="search_amount_to">To</string>
+    <string name="search_amount_help">Compared in each entry\'s own currency.</string>
+    <string name="search_amount_invalid">Use digits with at most two decimals, like 12.50.</string>
+    <plurals name="search_show">
+        <item quantity="one">Show %d entry</item>
+        <item quantity="other">Show %d entries</item>
+    </plurals>
+    <string name="search_empty_title">No entries match</string>
+    <string name="search_empty_body">Try fewer words, or clear a filter. Notes, categories and account names are searched, whatever their case or accents.</string>
+
     <!-- Spoken money and rows (TalkBack) -->
     <string name="a11y_amount_negative">minus %1$s</string>
     <string name="a11y_entry">%1$s, %2$s, %3$s</string>

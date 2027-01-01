@@ -1,5 +1,6 @@
 package com.truckbudget.app.ui.ledger
 
+import androidx.lifecycle.SavedStateHandle
 import com.truckbudget.app.data.db.AccountBalanceQueryTest.Companion.account
 import com.truckbudget.app.data.db.AppDatabase
 import com.truckbudget.app.data.db.DbTestSupport
@@ -58,8 +59,11 @@ class LedgerViewModelTest {
         val clock = DbTestSupport.fixedClock()
         accounts = AccountRepository(db, clock)
         transactions = TransactionRepository(db, clock)
-        vm = LedgerViewModel(accounts, transactions, LocalDays { today }, notices)
+        vm = viewModel()
     }
+
+    private fun viewModel(handle: SavedStateHandle = SavedStateHandle()) =
+        LedgerViewModel(handle, accounts, transactions, LocalDays { today }, notices, Dispatchers.Default)
 
     @After
     fun tearDown() {
@@ -321,6 +325,98 @@ class LedgerViewModelTest {
         today.value = LocalDate.of(2027, 1, 1)
         val newYear = vm.uiState.awaitValue { it.currentYear == 2027 }
         assertEquals(RelativeDay.OTHER, newYear.days.single().relativeDay)
+    }
+
+    @Test
+    fun search_narrowsTheDays_keepsTheLedgerKnown_andClosesToTheWholeLedger() = runTest {
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        val eur = accounts.insert(account("Card", "EUR", createdAt = 1))
+        val usd = accounts.insert(account("Dollars", "USD", createdAt = 2))
+        accounts.insert(account("Unused", "EUR", createdAt = 3))
+        transactions.insert(expense(eur, 12_50, day(2026, 12, 12)).copy(note = "Bakery"))
+        transactions.insert(expense(eur, 40_00, day(2026, 12, 12)))
+        transactions.insert(income(usd, 90_00, day(2026, 12, 11)))
+        assertNull(vm.uiState.awaitValue { it.days.size == 2 }.search)
+
+        vm.openSearch()
+        val open = vm.uiState.awaitValue { it.search != null }
+        assertEquals(3, open.search!!.resultCount)
+        // Only what the entries use can be chosen.
+        assertEquals(listOf("Card", "Dollars"), open.search.accounts.map { it.name })
+        assertEquals(setOf(1L, 15L), open.search.categories.map { it.id }.toSet())
+
+        vm.updateSearch { it.copy(query = "bakery") }
+        val found = vm.uiState.awaitValue { it.search?.resultCount == 1 }
+        assertEquals("Bakery", found.days.single().entries.single().note)
+        // The day's net is that of the entries shown.
+        assertEquals(listOf(CurrencyAmount("EUR", -12_50)), found.days.single().nets)
+
+        vm.updateSearch { LedgerSearchForm(minInput = "50", maxInput = "20") }
+        val between = vm.uiState.awaitValue { it.search?.form?.maxInput == "20" }
+        assertEquals(listOf(40_00L), between.days.flatMap { it.entries }.map { it.amountMinor })
+
+        vm.updateSearch { LedgerSearchForm(query = "nothing like it") }
+        val none = vm.uiState.awaitValue { it.search?.resultCount == 0 }
+        assertFalse(none.hasEntries)
+
+        vm.closeSearch()
+        assertEquals(2, vm.uiState.awaitValue { it.search == null }.days.size)
+    }
+
+    @Test
+    fun aFilterWhoseLastEntryIsDeleted_stopsHidingTheOthers_andCountsAgainAfterUndo() = runTest {
+        backgroundScope.launch(mainDispatcher.dispatcher) { vm.uiState.collect {} }
+        val eur = accounts.insert(account("Card", "EUR", createdAt = 1))
+        val eur2 = accounts.insert(account("Cash", "EUR", createdAt = 2))
+        transactions.insert(expense(eur, 1_00, day(2026, 12, 12)))
+        val only = transactions.insert(expense(eur2, 2_00, day(2026, 12, 12)))
+        vm.openSearch()
+        vm.updateSearch { it.copy(accountIds = setOf(eur2)) }
+        vm.uiState.awaitValue { it.search?.resultCount == 1 && it.search.form.filterCount == 1 }
+
+        val deleted = transactions.getById(only)!!
+        transactions.deleteById(only)
+        val without = vm.uiState.awaitValue { it.search?.accounts?.size == 1 }.search!!
+        assertEquals(0, without.form.filterCount)
+        assertEquals(1, without.resultCount)
+
+        transactions.restoreDeleted(deleted)
+        val back = vm.uiState.awaitValue { it.search?.accounts?.size == 2 }.search!!
+        assertEquals(setOf(eur2), back.form.accountIds)
+        assertEquals(1, back.resultCount)
+    }
+
+    @Test
+    fun anOpenSearch_isSavedWithThePage() = runTest {
+        val handle = SavedStateHandle()
+        val form = LedgerSearchForm(
+            query = "õun",
+            types = setOf(TransactionType.EXPENSE),
+            startEpochDay = day(2026, 12, 1),
+            endEpochDay = day(2026, 12, 5),
+        )
+        viewModel(handle).apply {
+            openSearch()
+            updateSearch { form }
+        }
+
+        val restored = viewModel(handle)
+        backgroundScope.launch(mainDispatcher.dispatcher) { restored.uiState.collect {} }
+
+        val search = restored.uiState.awaitValue { it.search != null }.search!!
+        assertEquals(form, search.form)
+        assertEquals(LocalDate.of(2026, 12, 1), search.form.dates?.start)
+    }
+
+    @Test
+    fun searchForm_countsItsFilters_andIgnoresAnAmountItCannotRead() {
+        val form = LedgerSearchForm(query = "x", types = setOf(TransactionType.EXPENSE), minInput = "1,000")
+
+        assertTrue(form.isMinInvalid)
+        assertNull(form.filter.minAmount)
+        assertEquals(1, form.filterCount)
+        assertEquals(2, form.copy(minInput = "10").filterCount)
+        assertTrue(LedgerSearchForm().isBlank)
     }
 
     private fun expense(account: Long, amount: Long, date: Long) = Transaction(

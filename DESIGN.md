@@ -457,6 +457,12 @@ Character: one ruled line per entry.
 - **Rule:** a 1dp `rule` hairline at the bottom. The whole row is one click target and one spoken description.
 - **Rule-in:** see Motion.
 
+### Ledger search
+A search icon in the ledger's top bar (shown once there are entries) opens the search in place, without leaving the page. The title becomes “Search the ledger” with a back arrow, and a panel replaces the balances: the words on a ruled text field, a “Filters” ruled tab that carries its count when any are set (“Filters · 3”), a “Clear” text button, and the number of entries found in faded ink at the end. The double rule closes the panel, and the results are ordinary day sections and entry rows whose day nets cover only what is shown. The ink stamp is hidden while searching. Back closes the search, and the ledger returns where it was scrolled.
+- **Words:** every word must appear in the note, category or account names, in any case and with or without accents.
+- **Filter slip:** a paper slip with Kind, Date, Amount, Account and Category. Choices are ruled tabs that toggle and apply at once; any choice within a group will do, and groups narrow each other. Only accounts and categories that entries use are offered. Amounts are plain numbers compared in each entry's own currency. The pinned action reads “Show 4 entries”.
+- **Nothing found:** the written empty page, “No entries match”.
+
 ### Ink stamp FAB
 The screen's one primary action. Material's 56dp FAB cut to 2dp corners, filled with Stamp Green and carrying a 1dp square inset border (46dp square) at 75% alpha. The icon is a 26dp "+". Only on the ledger (when accounts exist), Accounts and Budgets (when a limit can be created).
 
